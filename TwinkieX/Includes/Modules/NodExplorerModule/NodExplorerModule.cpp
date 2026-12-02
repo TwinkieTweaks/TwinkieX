@@ -923,6 +923,8 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 				{
 					SetMemberInfoPopup(MemberInfo, NodName, Nod, ClassInfo, IsNodImpersistent);
 				}
+
+				if (MemberCallback) MemberCallback(Nod, MemberInfo);
 			}
 
 			if (ClassInfo->ParentClassInfo)

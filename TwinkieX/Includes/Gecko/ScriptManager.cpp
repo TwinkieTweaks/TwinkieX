@@ -234,10 +234,10 @@ namespace Gecko
 		Register("Math", Exports::Math::Registrar);
 		Register("Text", Exports::Text::Registrar);
 		Register("Icons", Exports::Icons::Registrar);
+		Register("Reflection", Exports::Reflection::Registrar);
 		Register("UI", Exports::ImGui::Registrar);
 		Register("nvg", Exports::Nvg::Registrar);
 		Register("Net", Exports::Net::Registrar);
-		Register("Reflection", Exports::Reflection::Registrar);
 		Register("Dev", Exports::Dev::Registrar);
 		Register("Settings", Exports::Settings::Registrar);
 		Register("Meta", Exports::Meta::Registrar);
@@ -784,6 +784,7 @@ namespace Gecko
 		ActiveScriptIdx = (intmax_t)(&Target - Scripts.data());
 		ActiveCallbackType = Type;
 		Running = true;
+		if (not Nested and IsExecutingRenderCallback()) Exports::ImGui::CaptureStackBase();
 
 		int r = Ctx->Prepare(Function);
 		if (r >= 0)
@@ -851,6 +852,7 @@ namespace Gecko
 		Running = true;
 		ActiveScriptIdx = (intmax_t)ScriptIdx;
 		ActiveCallbackType = CallbackType;
+		if (IsExecutingRenderCallback()) Exports::ImGui::CaptureStackBase();
 
 		bool Blocked = false;
 		if (CallbackType == CallbackType::Main)

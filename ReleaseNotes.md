@@ -8,9 +8,13 @@
 - Added coroutines (startnew, yield, sleep) and run contexts (Meta::StartWithRunContext, awaitable.WithRunContext)
 - Added the callbacks other than Main and Render, like Update, RenderInterface, OnKeyPress, SimulationStep and OnLoadCallback
 - Added RegisterLoadCallback and UnregisterLoadCallback
+- Meta::IsDeveloperMode() always returns true
 - Added plugin settings ([Setting]), which are saved when the game exits
 - Added throw and getExceptionInfo
 - Added NanoVG and ImPlot, and switched to the docking version of Dear ImGui
+- Added the rest of the UI namespace, including popups, child windows, drags, sliders, text input callbacks, table sorting, notifications, Markdown and NodTree
+- UI, UI::Plot and nvg functions now throw when they're used wrong: outside render callbacks, with invalid arguments, or with End and Pop calls that don't match a Begin or Push
+- C++ modules can show notifications with ShowNotification
 - Added PROC, ACTION and MwId support to the nod explorer and the C++ API
 - Logs are now more detailed, with timestamps, with debug builds being more verbose
 - C++ modules are now .txm files: a zip archive with a ...X86.dll and a ...X64.dll at its root.

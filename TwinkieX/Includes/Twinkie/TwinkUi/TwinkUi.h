@@ -67,6 +67,8 @@ namespace TwinkUiState
 	// The flags every Twinkie and Gecko window starts from, from the Overlay settings
 	int DefaultWindowFlags();
 
+	void RenderNotifications();
+
 	// Whether the process is exiting, in which case teardown must be skipped
 	extern bool ProcessTerminating;
 

@@ -1,6 +1,7 @@
 // Precompiled headers.
 #include "pch.h"
 
+#include <Version.h>
 #include <Modules/ModuleAutoExport.h>
 
 // External dear ImGui WndProc handler declaration
@@ -19,6 +20,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 #include <Gecko/Gecko.h>
 #include <Gecko/GameCallbacks.h>
 
+#include <Twinkie/TwinkNotifications/TwinkNotifications.h>
 #include <Twinkie/TwinkNvg/TwinkNvg.h>
 #include <Gecko/Exports/imgui/Texture/Texture.h>
 #include <Twinkie/Twinkie.h>
@@ -121,6 +123,7 @@ __declspec(noinline) TwinkUi::~TwinkUi()
 void TwinkUi::Render()
 {
 	using namespace ImGui;
+	static bool StartupPopupShown = false;
 
 	ImGuiIO& Io = GetIO();
 	if (EnableWindowDocking) Io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
@@ -157,6 +160,12 @@ void TwinkUi::Render()
 			Veridian::Register("Modules", Module->ID, Module->Name, Veridian::VSettingType::VBool, &Module->Enabled);
 		}
 		ModuleQueue = {};
+	}
+
+	if (not StartupPopupShown)
+	{
+		ShowNotification(std::format("Twinkie\\$f0fX\\$g for {} (" TWINKIEX_VERSION ")", GetGameFullName()), "Press F3 to show UI.");
+		StartupPopupShown = true;
 	}
 
 	Gecko::TheScriptManager->RunAll(Gecko::CallbackType::RenderEarly);
@@ -265,9 +274,12 @@ void TwinkUi::Render()
 	Gecko::TheScriptManager->RunAll(Gecko::CallbackType::Render);
 	if (TwinkUiState::RenderUi) Gecko::TheScriptManager->RunAll(Gecko::CallbackType::RenderInterface);
 
+	TwinkUiState::RenderNotifications();
+	ImGui::EndFormattingGroup();
+
 	if (Font) PopFont();
 
-	// ============== NO IMGUI DRAW CALLS PAST THIS POINT==============
+	// ============== NO IMGUI DRAW CALLS PAST THIS POINT ==============
 
 	if (FilePicker)
 	{

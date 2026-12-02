@@ -1736,11 +1736,30 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
         dollar_sign = vu.find("\\$");
     }
 
-    if (ignore_tm_formatting || dollar_sign == size_t(-1))
+    ImGui::FormatGroup& group = ImGui::GetFormatGroup();
+    const bool grouped = group.Active && !ignore_tm_formatting;
+    if (grouped && !group.Started)
+    {
+        group.Started = true;
+        group.DefaultColor = col;
+        group.State = {};
+        group.State.Color = col;
+        group.StateStack.clear();
+    }
+
+    if (!grouped && (ignore_tm_formatting || dollar_sign == size_t(-1)))
     {
         font->RenderText(this, font_size, pos, col, clip_rect, text_begin, text_end, wrap_width, (cpu_fine_clip_rect != NULL) ? ImDrawTextFlags_CpuFineClip : ImDrawTextFlags_None);
         return;
     }
+
+    if (grouped && dollar_sign == size_t(-1))
+    {
+        font->RenderText(this, font_size, pos, group.State.Color, clip_rect, text_begin, text_end, wrap_width, (cpu_fine_clip_rect != NULL) ? ImDrawTextFlags_CpuFineClip : ImDrawTextFlags_None);
+        return;
+    }
+
+    const ImU32 base_col = grouped ? group.DefaultColor : col;
 
     size_t text_len = vu.size();
     std::string raw_str(text_begin, text_len);
@@ -1750,6 +1769,11 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
     ImGui::FormatState CurrentState;
     CurrentState.Color = col;
     std::vector<ImGui::FormatState> StateStack;
+    if (grouped)
+    {
+        CurrentState = group.State;
+        StateStack = group.StateStack;
+    }
 
     size_t Cursor = 0;
     ImVec2 current_pos = pos;
@@ -1771,11 +1795,11 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
             switch (Specifier.Type)
             {
             case TrackmaniaText::FormatSpecifierType_ResetColor:
-                CurrentState.Color = col;
+                CurrentState.Color = base_col;
                 break;
             case TrackmaniaText::FormatSpecifierType_ResetAll:
                 CurrentState = {};
-                CurrentState.Color = col;
+                CurrentState.Color = base_col;
                 break;
             case TrackmaniaText::FormatSpecifierType_BracketBegin:
                 StateStack.push_back(CurrentState);
@@ -1796,6 +1820,12 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
     {
         std::string Remaining = SearchResult.OriginalText.substr(Cursor);
         font->RenderText(this, font_size, current_pos, CurrentState.Color, clip_rect, Remaining.c_str(), Remaining.c_str() + Remaining.length(), wrap_width, (cpu_fine_clip_rect != NULL) ? ImDrawTextFlags_CpuFineClip : ImDrawTextFlags_None);
+    }
+
+    if (grouped)
+    {
+        group.State = CurrentState;
+        group.StateStack = StateStack;
     }
 }
 

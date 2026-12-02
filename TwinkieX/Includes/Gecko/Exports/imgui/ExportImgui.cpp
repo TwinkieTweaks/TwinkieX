@@ -9,16 +9,57 @@
 #include <Gecko/Exports/Math/Math.h>
 #include <Twinkie/TwinkUi/TwinkUi.h>
 
-#define Gecko_Exports_ImGui_GuardNonRender(...) if (!Gecko::TheScriptManager->IsExecutingRenderCallback()) /* TODO: Throw an error */ { (void)0; return __VA_ARGS__; } (void)0
+#define Gecko_Exports_ImGui_GuardNonRender(...) if (!Gecko::TheScriptManager->IsExecutingRenderCallback()) { ::Gecko::Exports::ImGui::UiError("UI functions can only be called from render callbacks"); return __VA_ARGS__; } (void)0
 
 namespace Gecko::Exports::ImGui
 {
 	using namespace ::ImGui;
 
 	static std::vector<GeckoExport> s_Exports;
+
+	static ImGuiErrorRecoveryState s_StackBase;
+	static ImGuiWindow* s_StackBaseWindow = nullptr;
+
+	void CaptureStackBase()
+	{
+		if (not ::ImGui::GetCurrentContext()) return;
+		::ImGui::ErrorRecoveryStoreState(&s_StackBase);
+		s_StackBaseWindow = GImGui->CurrentWindow;
+	}
+
+	const ImGuiErrorRecoveryState& StackBase()
+	{
+		return s_StackBase;
+	}
+
+	bool InStackBaseWindow()
+	{
+		return GImGui->CurrentWindow == s_StackBaseWindow;
+	}
+
+	void UiError(const char* Message)
+	{
+		if (auto Ctx = asGetActiveContext()) Ctx->SetException(Message);
+	}
+
+	bool CanPop(int Size, int Base, int Count, const char* What)
+	{
+		if (Count < 0)
+		{
+			UiError(std::format("{} can't pop a negative amount", What).c_str());
+			return false;
+		}
+		if (Size - Count < Base)
+		{
+			UiError(std::format("{} popped more than was pushed", What).c_str());
+			return false;
+		}
+		return true;
+	}
 #define UI_EXPORT(Decl, Fn) GECKO_EXPORT_FN(s_Exports, "UI", Decl, Fn)
-#define Gecko_Exports_ImGui_MakeEndFn(Fn) void End##Fn##As() { \
+#define Gecko_Exports_ImGui_MakeEndFn(Fn, Valid) void End##Fn##As() { \
 			Gecko_Exports_ImGui_GuardNonRender(); \
+			if (not (Valid)) { UiError("End" #Fn " was called without a matching Begin" #Fn); return; } \
 			End##Fn(); \
 		} UI_EXPORT("void End" #Fn "()", End##Fn##As)
 #define Gecko_Exports_ImGui_MakeTrivialFn(Fn) void Fn##As() { \
@@ -251,7 +292,12 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeTrivialFn(PopFont);
+		void PopFontAs()
+		{
+			Gecko_Exports_ImGui_GuardNonRender();
+			if (CanPop(GImGui->FontStack.Size, StackBase().SizeOfFontStack, 1, "PopFont")) PopFont();
+		}
+		UI_EXPORT("void PopFont()", PopFontAs);
 
 		/*
 		!CompatMeta
@@ -283,7 +329,7 @@ namespace Gecko::Exports::ImGui
 		void PopFontSizeAs()
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
-			PopFont();
+			if (CanPop(GImGui->FontStack.Size, StackBase().SizeOfFontStack, 1, "PopFontSize")) PopFont();
 		}
 		UI_EXPORT("void PopFontSize()", PopFontSizeAs);
 
@@ -311,7 +357,7 @@ namespace Gecko::Exports::ImGui
 		*/
 		int CalcWordWrapPositionAs(float Size, std::u8string& Text, float WrapWidth, int TextOffset, ScriptFont* Font)
 		{
-			Gecko_Exports_ImGui_GuardNonRender(0);
+			if (not ::ImGui::GetCurrentContext()) return 0;
 
 			ImFont* Using = Font ? Font->Get() : nullptr;
 			if (!Using) Using = GetFont();
@@ -335,7 +381,7 @@ namespace Gecko::Exports::ImGui
 		*/
 		Math::vec2 MeasureStringAs(std::u8string& Str, ScriptFont* Font, float Size, float WrapWidth)
 		{
-			Gecko_Exports_ImGui_GuardNonRender(Math::vec2{});
+			if (not ::ImGui::GetCurrentContext()) return {};
 
 			ImFont* Using = Font ? Font->Get() : nullptr;
 			if (!Using) Using = GetFont();
@@ -412,7 +458,28 @@ namespace Gecko::Exports::ImGui
 		since   v0.1.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeTrivialFn(End);
+		void EndAs()
+		{
+			Gecko_Exports_ImGui_GuardNonRender();
+			ImGuiWindow* Window = GImGui->CurrentWindow;
+			if (GImGui->CurrentWindowStack.Size <= StackBase().SizeOfWindowStack)
+			{
+				UiError("End was called without a matching Begin");
+				return;
+			}
+			if ((Window->Flags & ImGuiWindowFlags_ChildWindow) and not (Window->Flags & ImGuiWindowFlags_DockNodeHost) and not Window->DockIsActive)
+			{
+				UiError("End was called on a child window, use EndChild");
+				return;
+			}
+			if (Window->Flags & ImGuiWindowFlags_Popup)
+			{
+				UiError("End was called on a popup, use EndPopup");
+				return;
+			}
+			End();
+		}
+		UI_EXPORT("void End()", EndAs);
 
 		/*
 		!CompatMeta
@@ -441,7 +508,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(Combo);
+		Gecko_Exports_ImGui_MakeEndFn(Combo, GImGui->BeginComboDepth > 0);
 
 		/*
 		!CompatMeta
@@ -470,7 +537,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(Disabled);
+		Gecko_Exports_ImGui_MakeEndFn(Disabled, GImGui->DisabledStackSize > StackBase().SizeOfDisabledStack);
 
 		/*
 		!CompatMeta
@@ -499,7 +566,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(TabBar);
+		Gecko_Exports_ImGui_MakeEndFn(TabBar, GImGui->CurrentTabBar != nullptr);
 
 		/*
 		!CompatMeta
@@ -545,7 +612,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(TabItem);
+		Gecko_Exports_ImGui_MakeEndFn(TabItem, GImGui->CurrentTabBar != nullptr and GImGui->CurrentTabBar->LastTabItemIdx >= 0);
 
 		/*
 		!CompatMeta
@@ -574,7 +641,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(Table);
+		Gecko_Exports_ImGui_MakeEndFn(Table, GImGui->CurrentTable != nullptr);
 
 		/*
 		!CompatMeta
@@ -610,7 +677,7 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeEndFn(Tooltip);
+		Gecko_Exports_ImGui_MakeEndFn(Tooltip, (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_Tooltip) and GImGui->CurrentWindowStack.Size > StackBase().SizeOfWindowStack);
 	}
 
 	// General widgets
@@ -895,7 +962,12 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeTrivialFn(PopID);
+		void PopIDAs()
+		{
+			Gecko_Exports_ImGui_GuardNonRender();
+			if (CanPop(GImGui->CurrentWindow->IDStack.Size, InStackBaseWindow() ? StackBase().SizeOfIDStack : 1, 1, "PopID")) PopID();
+		}
+		UI_EXPORT("void PopID()", PopIDAs);
 
 		/*
 		!CompatMeta
@@ -924,7 +996,12 @@ namespace Gecko::Exports::ImGui
 		since   v1.0.0
 		!CompatMeta
 		*/
-		Gecko_Exports_ImGui_MakeTrivialFn(PopItemWidth);
+		void PopItemWidthAs()
+		{
+			Gecko_Exports_ImGui_GuardNonRender();
+			if (CanPop(GImGui->CurrentWindow->DC.ItemWidthStack.Size, 0, 1, "PopItemWidth")) PopItemWidth();
+		}
+		UI_EXPORT("void PopItemWidth()", PopItemWidthAs);
 
 		/*
 		!CompatMeta
@@ -1012,20 +1089,25 @@ namespace Gecko::Exports::ImGui
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
 			if (ValidCol(Idx)) PushStyleColor(Idx, ToIm(Col));
+			else ScriptError("Invalid UI::Col");
 		}
 		UI_EXPORT("void PushStyleColor(Col idx, const vec4&in col)", PushStyleColorAs);
 
 		void PopStyleColorAs(int Count)
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
-			Count = (std::min)(Count, GImGui->ColorStack.Size);
-			if (Count > 0) PopStyleColor(Count);
+			if (CanPop(GImGui->ColorStack.Size, StackBase().SizeOfColorStack, Count, "PopStyleColor") and Count > 0) PopStyleColor(Count);
 		}
 		UI_EXPORT("void PopStyleColor(int count = 1)", PopStyleColorAs);
 
 		vec4 GetStyleColorAs(int Idx)
 		{
-			if (not ::ImGui::GetCurrentContext() or not ValidCol(Idx)) return {};
+			if (not ::ImGui::GetCurrentContext()) return {};
+			if (not ValidCol(Idx))
+			{
+				ScriptError("Invalid UI::Col");
+				return {};
+			}
 			return FromIm(GetStyle().Colors[Idx]);
 		}
 		UI_EXPORT("vec4 GetStyleColor(Col idx)", GetStyleColorAs);
@@ -1049,8 +1131,7 @@ namespace Gecko::Exports::ImGui
 		void PopStyleVarAs(int Count)
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
-			Count = (std::min)(Count, GImGui->StyleVarStack.Size);
-			if (Count > 0) PopStyleVar(Count);
+			if (CanPop(GImGui->StyleVarStack.Size, StackBase().SizeOfStyleVarStack, Count, "PopStyleVar") and Count > 0) PopStyleVar(Count);
 		}
 		UI_EXPORT("void PopStyleVar(int count = 1)", PopStyleVarAs);
 
@@ -1058,6 +1139,7 @@ namespace Gecko::Exports::ImGui
 		{
 			if (not ::ImGui::GetCurrentContext()) return 0.0f;
 			auto Info = StyleVarInfo(Var, 1);
+			if (not Info) ScriptError("This style variable isn't a float");
 			return Info ? *(float*)Info->GetVarPtr(&GetStyle()) : 0.0f;
 		}
 		UI_EXPORT("float GetStyleVarFloat(StyleVar var)", GetStyleVarFloatAs);
@@ -1066,6 +1148,7 @@ namespace Gecko::Exports::ImGui
 		{
 			if (not ::ImGui::GetCurrentContext()) return {};
 			auto Info = StyleVarInfo(Var, 2);
+			if (not Info) ScriptError("This style variable isn't a vec2");
 			return Info ? FromIm(*(ImVec2*)Info->GetVarPtr(&GetStyle())) : vec2{};
 		}
 		UI_EXPORT("vec2 GetStyleVarVec2(StyleVar var)", GetStyleVarVec2As);
@@ -1224,7 +1307,7 @@ namespace Gecko::Exports::ImGui
 		void PopTextWrapPosAs()
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
-			if (not GetCurrentWindow()->DC.TextWrapPosStack.empty()) PopTextWrapPos();
+			if (CanPop(GetCurrentWindow()->DC.TextWrapPosStack.Size, 0, 1, "PopTextWrapPos")) PopTextWrapPos();
 		}
 		UI_EXPORT("void PopTextWrapPos()", PopTextWrapPosAs);
 
@@ -1284,7 +1367,7 @@ namespace Gecko::Exports::ImGui
 		!CompatMeta
 		*/
 		Gecko_Exports_ImGui_MakeTrivialReturnFn(BeginMenuBar, bool);
-		Gecko_Exports_ImGui_MakeEndFn(MenuBar);
+		Gecko_Exports_ImGui_MakeEndFn(MenuBar, (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_MenuBar) and GImGui->CurrentWindow->DC.MenuBarAppending);
 
 		bool BeginMenuAs(std::u8string& Label, bool Enabled)
 		{
@@ -1296,6 +1379,11 @@ namespace Gecko::Exports::ImGui
 		void EndMenuAs()
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
+			if (not (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_Popup) or not (GImGui->CurrentWindow->Flags & ImGuiWindowFlags_ChildMenu))
+			{
+				UiError("EndMenu was called without a matching BeginMenu");
+				return;
+			}
 			::ImGui::EndMenu();
 		}
 		UI_EXPORT("void EndMenu()", EndMenuAs);
@@ -1345,7 +1433,12 @@ namespace Gecko::Exports::ImGui
 		bool TableSetColumnIndexAs(int Index)
 		{
 			Gecko_Exports_ImGui_GuardNonRender(false);
-			if (not InTable() or Index < 0 or Index >= TableGetColumnCount()) return false;
+			if (not InTable()) return false;
+			if (Index < 0 or Index >= TableGetColumnCount())
+			{
+				UiError("Column index out of range");
+				return false;
+			}
 			return TableSetColumnIndex(Index);
 		}
 		UI_EXPORT("bool TableSetColumnIndex(int index)", TableSetColumnIndexAs);
@@ -1355,7 +1448,16 @@ namespace Gecko::Exports::ImGui
 			Gecko_Exports_ImGui_GuardNonRender();
 			ImGuiTable* Table = GetCurrentTable();
 
-			if (not Table or Table->DeclColumnsCount >= Table->ColumnsCount) return;
+			if (not Table)
+			{
+				UiError("TableSetupColumn was called outside a table");
+				return;
+			}
+			if (Table->DeclColumnsCount >= Table->ColumnsCount)
+			{
+				UiError("TableSetupColumn was called more times than the table has columns");
+				return;
+			}
 			TableSetupColumn((const char*)Label.c_str(), Flags, InitWidthOrWeight, UserId);
 		}
 		UI_EXPORT("void TableSetupColumn(const string&in label, int flags = UI::TableColumnFlags::None, float init_width_or_weight = 0.0f, uint user_id = 0)", TableSetupColumnAs);
@@ -1514,7 +1616,11 @@ namespace Gecko::Exports::ImGui
 		{
 			Gecko_Exports_ImGui_GuardNonRender();
 			int& Pushes = DL_ClipRectPushes(Self);
-			if (Pushes <= 0 || Self->_ClipRectStack.Size <= 1) return;
+			if (Pushes <= 0 || Self->_ClipRectStack.Size <= 1)
+			{
+				UiError("PopClipRect popped more than was pushed");
+				return;
+			}
 			Self->PopClipRect();
 			Pushes--;
 		}
@@ -1636,6 +1742,27 @@ namespace Gecko::Exports::ImGui
 			DL_AddImageUv(Tex, Pos, Size, ColRgba(Color), { 0, 0 }, { 1, 1 }, Self);
 		}
 
+		void DL_AddImageRotated(Texture* Tex, const vec2& Pos, const vec2& Size, uint32_t Color, float Rotation, const vec2& Origin, ImDrawList* Self)
+		{
+			Gecko_Exports_ImGui_GuardNonRender();
+			if (!Tex) return;
+
+			ImVec2 Pivot = ToIm(Pos) + ToIm(Origin);
+			float Cos = cosf(Rotation);
+			float Sin = sinf(Rotation);
+			auto Rotate = [&](ImVec2 Point)
+			{
+				ImVec2 Delta = Point - Pivot;
+				return ImVec2(Pivot.x + Delta.x * Cos - Delta.y * Sin, Pivot.y + Delta.x * Sin + Delta.y * Cos);
+			};
+
+			ImVec2 TopLeft = ToIm(Pos);
+			ImVec2 BottomRight = ToIm(Pos) + ToIm(Size);
+			Self->AddImageQuad(Tex->Get(),
+				Rotate(TopLeft), Rotate(ImVec2(BottomRight.x, TopLeft.y)), Rotate(BottomRight), Rotate(ImVec2(TopLeft.x, BottomRight.y)),
+				ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), ColRgba(Color));
+		}
+
 		void DL_AddImagePart(Texture* Tex, const vec2& Pos, const vec2& Size, uint32_t Color, const vec4& Uv, ImDrawList* Self)
 		{
 			if (!Tex) return;
@@ -1697,6 +1824,18 @@ namespace Gecko::Exports::ImGui
 		DRAWLIST_METHOD("void AddImage(Texture@+ texture, const vec2&in pos, const vec2&in size)", DL_AddImageSized);
 		DRAWLIST_METHOD("void AddImage(Texture@+ texture, const vec2&in pos, const vec2&in size, uint color)", DL_AddImageColored);
 		DRAWLIST_METHOD("void AddImage(Texture@+ texture, const vec2&in pos, const vec2&in size, uint color, const vec4&in uv)", DL_AddImagePart);
+
+		/*
+		!CompatMeta
+		for     UI
+		with    void AddImage(UI::Texture@ texture, const vec2&in pos, const vec2&in size, uint color, float rotation, const vec2&in origin = vec2(0, 0))
+		being   method
+		of      DrawList
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		DRAWLIST_METHOD("void AddImage(Texture@+ texture, const vec2&in pos, const vec2&in size, uint color, float rotation, const vec2&in origin = vec2(0, 0))", DL_AddImageRotated);
 	}
 
 	void Registrar(asIScriptEngine* Engine)
@@ -1741,6 +1880,7 @@ namespace Gecko::Exports::ImGui
 		Engine->SetDefaultNamespace("");
 
 		RegisterAll(Engine, s_Exports);
+		RegisterWidgets(Engine);
 		RegisterPlot(Engine);
 	}
 }

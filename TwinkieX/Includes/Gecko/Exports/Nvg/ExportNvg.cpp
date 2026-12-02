@@ -112,7 +112,12 @@ namespace Gecko::Exports::Nvg
 
 	static NVGcontext* Vg()
 	{
-		if (not TwinkNvg::IsInFrame() or not TheScriptManager->IsExecutingRenderCallback()) return nullptr;
+		if (not TheScriptManager->IsExecutingRenderCallback())
+		{
+			if (asIScriptContext* Ctx = asGetActiveContext()) Ctx->SetException("nvg functions can only be called from render callbacks");
+			return nullptr;
+		}
+		if (not TwinkNvg::IsInFrame()) return nullptr;
 		SyncFonts(TwinkNvg::Context);
 		return TwinkNvg::Context;
 	}

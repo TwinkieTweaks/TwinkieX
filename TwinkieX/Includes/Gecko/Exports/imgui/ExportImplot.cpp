@@ -26,29 +26,36 @@ namespace Gecko::Exports::ImGui
 
 	static ImPlotSpec s_NextSpec;
 
+	static bool Fail(const char* Message)
+	{
+		if (asIScriptContext* Ctx = asGetActiveContext()) Ctx->SetException(Message);
+		return false;
+	}
+
 	static bool CanRender()
 	{
-		return TheScriptManager && TheScriptManager->IsExecutingRenderCallback() && ImPlot::GetCurrentContext();
+		if (!TheScriptManager || !TheScriptManager->IsExecutingRenderCallback()) return Fail("UI::Plot functions can only be called from render callbacks");
+		return ImPlot::GetCurrentContext() != nullptr;
 	}
 
 	static bool InPlot()
 	{
-		return CanRender() && GImPlot->CurrentPlot;
+		return CanRender() && (GImPlot->CurrentPlot || Fail("This must be called between BeginPlot and EndPlot"));
 	}
 
 	static bool InSetup()
 	{
-		return InPlot() && !GImPlot->CurrentPlot->SetupLocked;
+		return InPlot() && (!GImPlot->CurrentPlot->SetupLocked || Fail("Setup functions must be called right after BeginPlot, before anything is plotted"));
 	}
 
 	static bool InSubplots()
 	{
-		return CanRender() && GImPlot->CurrentSubplot;
+		return CanRender() && (GImPlot->CurrentSubplot || Fail("This must be called between BeginSubplots and EndSubplots"));
 	}
 
 	static bool IsAxis(int Axis)
 	{
-		return Axis >= 0 && Axis < ImAxis_COUNT;
+		return (Axis >= 0 && Axis < ImAxis_COUNT) || Fail("Invalid UI::Plot::Axis");
 	}
 
 	static bool IsAxisOrAuto(int Axis)
@@ -95,7 +102,9 @@ namespace Gecko::Exports::ImGui
 
 	static bool BeginSubplots(const std::string& TitleId, int Rows, int Cols, const vec2& Size, int Flags)
 	{
-		return CanRender() && Rows > 0 && Cols > 0 && ImPlot::BeginSubplots(TitleId.c_str(), Rows, Cols, ToIm(Size), Flags);
+		if (!CanRender()) return false;
+		if (Rows <= 0 || Cols <= 0) return Fail("BeginSubplots needs at least one row and one column");
+		return ImPlot::BeginSubplots(TitleId.c_str(), Rows, Cols, ToIm(Size), Flags);
 	}
 
 	static void EndSubplots()
@@ -177,12 +186,16 @@ namespace Gecko::Exports::ImGui
 
 	static void PushColormap(int Colormap)
 	{
-		if (CanRender() && Colormap >= 0 && Colormap < ImPlot::GetColormapCount()) ImPlot::PushColormap(Colormap);
+		if (!CanRender()) return;
+		if (Colormap < 0 || Colormap >= ImPlot::GetColormapCount()) Fail("Invalid colormap");
+		else ImPlot::PushColormap(Colormap);
 	}
 
 	static void PopColormap(int Count)
 	{
-		if (CanRender() && Count > 0 && Count <= GImPlot->ColormapModifiers.Size) ImPlot::PopColormap(Count);
+		if (!CanRender()) return;
+		if (Count < 0 || Count > GImPlot->ColormapModifiers.Size) Fail("PopColormap popped more than was pushed");
+		else if (Count > 0) ImPlot::PopColormap(Count);
 	}
 
 	static void SetNextLineStyle(const vec4& Color, float Weight)
@@ -215,7 +228,12 @@ namespace Gecko::Exports::ImGui
 
 	static void ColormapScale(const std::string& Label, double ScaleMin, double ScaleMax, const vec2& Size, const std::string& Format, int Flags, int Colormap)
 	{
-		if (!CanRender() || (Colormap != IMPLOT_AUTO && (Colormap < 0 || Colormap >= ImPlot::GetColormapCount()))) return;
+		if (!CanRender()) return;
+		if (Colormap != IMPLOT_AUTO && (Colormap < 0 || Colormap >= ImPlot::GetColormapCount()))
+		{
+			Fail("Invalid colormap");
+			return;
+		}
 		ImPlot::ColormapScale(Label.c_str(), ScaleMin, ScaleMax, ToIm(Size), Format.c_str(), Flags, Colormap);
 	}
 
@@ -321,7 +339,12 @@ namespace Gecko::Exports::ImGui
 
 	static void PlotHeatmap(const std::string& LabelId, CScriptArray* Values, int Rows, int Cols, double ScaleMin, double ScaleMax, const std::string& LabelFormat, const vec2& BoundsMin, const vec2& BoundsMax, int Flags)
 	{
-		if (!InPlot() || !Values || Rows <= 0 || Cols <= 0 || (int64_t)Rows * Cols > CountOf(Values)) return;
+		if (!InPlot() || !Values) return;
+		if (Rows <= 0 || Cols <= 0 || (int64_t)Rows * Cols > CountOf(Values))
+		{
+			Fail("PlotHeatmap's rows and columns don't match its values");
+			return;
+		}
 		ImPlot::PlotHeatmap(LabelId.c_str(), FloatsOf(Values), Rows, Cols, ScaleMin, ScaleMax, OrNull(LabelFormat), ImPlotPoint(BoundsMin.x, BoundsMin.y), ImPlotPoint(BoundsMax.x, BoundsMax.y), TakeSpec(Flags));
 	}
 

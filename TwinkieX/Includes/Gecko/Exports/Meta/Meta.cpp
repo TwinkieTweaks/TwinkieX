@@ -258,11 +258,7 @@ namespace Gecko::Exports::Meta
 
 	static bool IsDeveloperMode()
 	{
-#ifdef _DEBUG
 		return true;
-#else
-		return false;
-#endif
 	}
 
 	static void UnloadedPluginInfo_Construct(UnloadedPluginInfo* Self) { new (Self) UnloadedPluginInfo(); }
@@ -292,8 +288,7 @@ namespace Gecko::Exports::Meta
 	for     Meta
 	with    bool IsDeveloperMode()
 	being   function
-	declare partial
-	reason  True in debug builds, which are the builds that define DEVELOPER
+	declare full
 	since   v1.0.0
 	!CompatMeta
 	*/

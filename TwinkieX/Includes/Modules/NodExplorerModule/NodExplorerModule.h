@@ -2,6 +2,7 @@
 #include <Modules/IModule.h>
 #include <string>
 #include <map>
+#include <functional>
 
 constexpr bool IsMemberClassAdjacent(CMwMemberInfo* Member);
 namespace Gecko::Exports::Trackmania 
@@ -99,6 +100,8 @@ class NodExplorerModule : public IModule
 	std::unordered_map<std::pair<CMwNod*, CMwMemberInfo*>, ProcCallState, ProcCallKeyHash> ProcCalls;
 
 public:
+	std::function<void(CMwNod*, CMwMemberInfo*)> MemberCallback;
+
 	NodExplorerModule(TwinkTrackmania& Twinkie, ILoggert& Loggert) : IModule{ Twinkie, Loggert, "NodExplorerModule", "Nod Explorer" } {};
 
 	virtual ~NodExplorerModule() = default;
