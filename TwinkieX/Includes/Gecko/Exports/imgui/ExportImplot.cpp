@@ -494,7 +494,7 @@ namespace Gecko::Exports::ImGui
 	with    void HideNextItem(bool hidden = true, Cond cond = UI::Plot::Cond::Once)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLOT_EXPORT("bool BeginPlot(const string&in title_id, const vec2&in size = vec2(-1, 0), int flags = UI::Plot::PlotFlags::None)", BeginPlot);
@@ -563,7 +563,7 @@ namespace Gecko::Exports::ImGui
 	with    void SetupAxisTicks(Axis axis, double v_min, double v_max, const string[]@ labels = null, bool keep_default = false)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLOT_EXPORT("void SetupAxisTicks(Axis axis, double v_min, double v_max, const string[]@+ labels = null, bool keep_default = false)", SetupAxisTicksRange);
@@ -601,7 +601,7 @@ namespace Gecko::Exports::ImGui
 		with    HistogramFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterPlotEnum(Engine, "PlotFlags", {

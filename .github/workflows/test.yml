@@ -32,22 +32,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - config: TMCN
+          - config: Release
             platform: x64
             aka: x64
-          - config: ESWC
+          - config: Release
             platform: x86
             aka: Win32
-          - config: TMU
-            platform: x86
-            aka: Win32
-          - config: TMO
-            platform: x86
-            aka: Win32
-          - config: TMSX
-            platform: x86
-            aka: Win32
-          - config: TM1
+          - config: Debug
+            platform: x64
+            aka: x64
+          - config: Debug
             platform: x86
             aka: Win32
   

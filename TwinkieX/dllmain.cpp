@@ -53,12 +53,12 @@ static DWORD WINAPI InitializerThread([[maybe_unused]] LPVOID lpParameter)
     // While the game is not initialized, wait
     if (!WaitForGame("the game app", [] { return gTwinkie.TrackmaniaMgr.GetApp(); })) return FALSE;
     if (!WaitForGame("the viewport", [] { return gTwinkie.TrackmaniaMgr.GetViewport(); })) return FALSE;
-#ifdef MANIAPLANET
+#ifdef X64
     if (!WaitForGame("the D3D11 swap chain", [] { return gTwinkie.TrackmaniaMgr.GetDirectXSwapChain(); })) return FALSE;
 #else
     if (!WaitForGame("the D3D9 device", [] { return gTwinkie.TrackmaniaMgr.GetDirectXDevice(); })) return FALSE;
 #endif
-#ifdef GAMEBOX
+#ifdef X86
     // Nothing is set up properly when the intro is running, so wait
     if (!WaitForGame("the end of the intro", [] { return gTwinkie.TrackmaniaMgr.GetIsIntroOver(); })) return FALSE;
 #endif
@@ -93,12 +93,18 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD CallReason, LPVOID lpReserved)
     {
         wchar_t ExePath[MAX_PATH] = {};
         GetModuleFileNameW(NULL, ExePath, MAX_PATH);
-        LoggertTwink.print(LogFormat("TwinkieX {} for " TWINKIEX_GAME " ({}) attached to {} at {:#x}",
-            TWINKIEX_VERSION, ILoggert::VerboseEnabled ? "debug build" : "release build",
+        LoggertTwink.print(LogFormat("TwinkieX {} for {} ({}) attached to {} at {:#x}",
+            TWINKIEX_VERSION, GetGameName(), ILoggert::VerboseEnabled ? "debug build" : "release build",
             std::filesystem::path(ExePath).filename().string(), gTwinkie.TrackmaniaMgr.ExeBaseAddr));
         LoggertTwink.verbose(LogFormat("Exe: {}, DLL at {:#x}, documents: {}", std::filesystem::path(ExePath).string(), (uintptr_t)hModule, gTwinkie.DocumentsFolderPath.string()));
         if (gTwinkie.MinHookStatus != MH_OK) LoggertTwink.error(LogFormat("MinHook failed to initialize: {}", MH_StatusToString(gTwinkie.MinHookStatus)));
         else LoggertTwink.verbose(u8"MinHook initialized");
+
+        if (IsGame(EGame::Unknown))
+        {
+            LoggertTwink.error(u8"This game isn't one TwinkieX knows, so TwinkieX won't start");
+            break;
+        }
 
         // Create the main thread and start it immediately.
         if (!CreateThread(NULL, 0, InitializerThread, NULL, 0, 0)) LoggertTwink.error(LogFormat("Couldn't start the initializer thread: error {}", GetLastError()));

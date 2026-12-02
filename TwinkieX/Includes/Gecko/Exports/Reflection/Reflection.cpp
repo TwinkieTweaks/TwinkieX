@@ -77,11 +77,11 @@ namespace Gecko::Exports::Reflection
 	being   method
 	of      MwClassInfo
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	REFLECTION_METHOD("MwClassInfo", "string get_Name() const property", asMETHOD(CMwClassInfo, GetName), asCALL_THISCALL);
-#ifdef MANIAPLANET
+#ifdef X64
 	/*
 	!CompatMeta
 	for     Reflection
@@ -142,7 +142,7 @@ namespace Gecko::Exports::Reflection
 		asIScriptEngine* Engine = Script->GetEngine();
 		CMwClassInfo* ClassInfo = (CMwClassInfo*)Script->GetObject();
 
-		if (!ClassInfo->Members)
+		if (!ClassInfo->GetMembers())
 		{
 			Script->SetReturnObject(nullptr);
 			return;
@@ -152,7 +152,7 @@ namespace Gecko::Exports::Reflection
 
 		asITypeInfo* ArrayType = Engine->GetTypeInfoById(Function->GetReturnTypeId());
 
-		CScriptArray* Array = CScriptArray::Create(ArrayType, ClassInfo->MembersAmount);
+		CScriptArray* Array = CScriptArray::Create(ArrayType, ClassInfo->GetMembersAmount());
 
 		uint32_t Idx = 0;
 		for (auto& Member : *ClassInfo)
@@ -164,7 +164,7 @@ namespace Gecko::Exports::Reflection
 	}
 	REFLECTION_METHOD("MwClassInfo", "const MwMemberInfo@[]@ get_Members() property", asFUNCTION(Reflection_MwClassInfo_get_Members), asCALL_GENERIC);
 
-#ifdef MANIAPLANET
+#ifdef X64
 	/*
 	!CompatMeta
 	for     Reflection

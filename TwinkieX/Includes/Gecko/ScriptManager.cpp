@@ -62,7 +62,7 @@ namespace Gecko
 	with    UI::InputBlocking OnMouseWheel(int x, int y)
 	being   callback
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	/*
@@ -72,7 +72,7 @@ namespace Gecko
 	being   callback
 	declare full
 	games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	/*
@@ -82,7 +82,7 @@ namespace Gecko
 	being   callback
 	declare added
 	games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	// Must be synced with CallbackType
@@ -545,13 +545,13 @@ namespace Gecko
 
 			bool Supported = std::any_of(Games.begin(), Games.end(), [](const std::string& Game)
 			{
-				return IsSameIdentifier(u8"" TWINKIEX_GAME, Game)
-#ifdef TMCN
+				return IsSameIdentifier(std::u8string((const char8_t*)GetGameName()), Game)
+#ifdef X64
 					or IsSameIdentifier(u8"TMNEXT", Game)
 #endif
 					;
 			});
-			if (!Supported) Fail(Script, std::format("{} isn't in its supported games", TWINKIEX_GAME));
+			if (!Supported) Fail(Script, std::format("{} isn't in its supported games", GetGameName()));
 		}
 
 		for (auto& Script : Scripts)
@@ -1033,8 +1033,8 @@ namespace Gecko
 
 		{
 			Preprocessor.add_define("TWINKIEX");
-			Preprocessor.add_define(TWINKIEX_GAME);
-#ifdef TMCN
+			Preprocessor.add_define(GetGameName());
+#ifdef X64
 			Preprocessor.add_define("TMNEXT");
 #endif
 #ifdef _DEBUG

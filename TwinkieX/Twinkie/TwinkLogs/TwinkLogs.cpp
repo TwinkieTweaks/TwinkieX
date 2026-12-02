@@ -96,11 +96,11 @@ void TwinkLogs::Render()
 
 void TwinkLogs::UpdateLogFileLoc(std::filesystem::path& DocumentsFolderLoc)
 {
-	auto LogFileLoc = DocumentsFolderLoc / "TwinkieX\\Twinkie" TWINKIEX_GAME ".log";
+	auto LogFileLoc = DocumentsFolderLoc / std::format("TwinkieX\\Twinkie{}.log", GetGameName());
 
 	if (std::filesystem::exists(LogFileLoc))
 	{
-		std::filesystem::rename(LogFileLoc, DocumentsFolderLoc / "TwinkieX\\Twinkie" TWINKIEX_GAME "-Old.log");
+		std::filesystem::rename(LogFileLoc, DocumentsFolderLoc / std::format("TwinkieX\\Twinkie{}-Old.log", GetGameName()));
 	}
 	else
 	{

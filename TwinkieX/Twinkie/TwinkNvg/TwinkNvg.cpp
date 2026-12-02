@@ -2,7 +2,7 @@
 #include <Twinkie/TwinkNvg/TwinkNvg.h>
 #include <Twinkie/TwinkUi/TwinkUi.h>
 
-#ifdef MANIAPLANET
+#ifdef X64
 #include <nanovg/src/nanovg_d3d11.h>
 #else
 #include <nanovg/src/nanovg_d3d9.h>
@@ -17,7 +17,7 @@ namespace TwinkNvg
 	static float FrameWidth = 0.0f;
 	static float FrameHeight = 0.0f;
 
-#ifdef MANIAPLANET
+#ifdef X64
 	static ID3D11Texture2D* DepthTexture = nullptr;
 	static ID3D11DepthStencilView* DepthView = nullptr;
 	static D3D11_TEXTURE2D_DESC DepthFor = {};
@@ -233,7 +233,7 @@ namespace TwinkNvg
 		if (Context) return true;
 		if (!TwinkUiState::Device) return false;
 
-#ifdef MANIAPLANET
+#ifdef X64
 		Context = nvgCreateD3D11(TwinkUiState::Device, NVG_ANTIALIAS | NVG_STENCIL_STROKES);
 #else
 		Context = nvgCreateD3D9(TwinkUiState::Device, NVG_ANTIALIAS | NVG_STENCIL_STROKES);
@@ -254,7 +254,7 @@ namespace TwinkNvg
 
 		if (Context)
 		{
-#ifdef MANIAPLANET
+#ifdef X64
 			nvgDeleteD3D11(Context);
 #else
 			nvgDeleteD3D9(Context);
@@ -280,7 +280,7 @@ namespace TwinkNvg
 		if (!Context or !InFrame) return;
 		InFrame = false;
 
-#ifdef MANIAPLANET
+#ifdef X64
 		ID3D11DeviceContext* Ctx = TwinkUiState::Context;
 		ID3D11RenderTargetView* Target = TwinkUiState::MainRenderTargetView;
 		if (!Target or !EnsureDepth(Target))

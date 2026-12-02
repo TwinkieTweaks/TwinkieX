@@ -5,7 +5,78 @@
 
 DWORD ProtFlags;
 
-#ifdef TMCN
+#ifdef X86
+static bool ExeHasString(const char* Text)
+{
+    auto Base = (const uint8_t*)GetModuleHandleA(nullptr);
+    auto Dos = (const IMAGE_DOS_HEADER*)Base;
+    auto Nt = (const IMAGE_NT_HEADERS*)(Base + Dos->e_lfanew);
+    const IMAGE_SECTION_HEADER* Section = IMAGE_FIRST_SECTION(Nt);
+    std::string_view Needle(Text, strlen(Text) + 1);
+
+    for (WORD Idx = 0; Idx < Nt->FileHeader.NumberOfSections; Idx++, Section++)
+    {
+        if (!(Section->Characteristics & IMAGE_SCN_CNT_INITIALIZED_DATA)) continue;
+        std::string_view Data((const char*)Base + Section->VirtualAddress, Section->Misc.VirtualSize);
+        if (Data.find(Needle) != std::string_view::npos) return true;
+    }
+    return false;
+}
+#endif
+
+static EGame DetectGame()
+{
+#ifdef X64
+    return EGame::TrackmaniaChina;
+#else
+    if (ExeHasString("TmUnited")) return EGame::TrackmaniaUnited;
+    if (ExeHasString("TmNationsESWC")) return EGame::TrackmaniaNationsESWC;
+    if (ExeHasString("TmSunrise")) return EGame::TrackmaniaSunriseExtreme;
+    if (ExeHasString("TmOriginal")) return EGame::TrackmaniaOriginal;
+    if (ExeHasString("TrackManiaFull.TrackMania.gbx")) return EGame::Trackmania1;
+    return EGame::Unknown;
+#endif
+}
+
+EGame GetCurrentGame()
+{
+    static const EGame Game = DetectGame();
+    return Game;
+}
+
+const char* GetGameName(EGame Game)
+{
+    switch (Game)
+    {
+    case EGame::Trackmania1: return "TM1";
+    case EGame::TrackmaniaOriginal: return "TMO";
+    case EGame::TrackmaniaSunrise: return "TMS";
+    case EGame::TrackmaniaSunriseExtreme: return "TMSX";
+    case EGame::TrackmaniaNationsESWC: return "ESWC";
+    case EGame::TrackmaniaUnited: return "TMU";
+    case EGame::TrackmaniaChina: return "TMCN";
+    case EGame::Unknown:
+    default: return "Unknown";
+    }
+}
+
+const char* GetGameFullName(EGame Game)
+{
+    switch (Game)
+    {
+    case EGame::Trackmania1: return "TrackMania (2003)";
+    case EGame::TrackmaniaOriginal: return "TrackMania Original";
+    case EGame::TrackmaniaSunrise: return "TrackMania Sunrise";
+    case EGame::TrackmaniaSunriseExtreme: return "TrackMania Sunrise eXtreme";
+    case EGame::TrackmaniaNationsESWC: return "TrackMania Nations ESWC";
+    case EGame::TrackmaniaUnited: return "Trackmania United";
+    case EGame::TrackmaniaChina: return "TrackmaniaChina";
+    case EGame::Unknown:
+    default: return "an unknown game";
+    }
+}
+
+#ifdef X64
 const char* g_MemberTypeNames[] = {
         "ACTION",
         "BOOL",
@@ -1067,12 +1138,10 @@ const char* g_MemberTypeNames[] = {
         "ISO3ARRAY",
         "ISO3BUFFER",
         "ISO3BUFFERCAT",
-#ifdef TMU
         "ID",
         "IDARRAY",
         "IDBUFFER",
         "IDBUFFERCAT",
-#endif
         "NATURAL",
         "NATURALARRAY",
         "NATURALBUFFER",
@@ -1087,12 +1156,10 @@ const char* g_MemberTypeNames[] = {
         "STRINGARRAY",
         "STRINGBUFFER",
         "STRINGBUFFERCAT",
-#ifndef TM1
         "STRINGINT",
         "STRINGINTARRAY",
         "STRINGINTBUFFER",
         "STRINGINTBUFFERCAT",
-#endif
         "VEC2",
         "VEC2ARRAY",
         "VEC2BUFFER",
@@ -1141,12 +1208,10 @@ const char* g_MemberTypeSignatures[] = {
         "MwFastArray<iso3>",
         "MwFastBuffer<iso3>",
         "MwFastBufferCat<iso3>",
-#ifdef TMU
         "MwId",
         "MwFastArray<MwId>",
         "MwFastBuffer<MwId>",
         "MwFastBufferCat<MwId>",
-#endif
         "uint",
         "MwFastArray<uint>",
         "MwFastBuffer<uint>",
@@ -1161,12 +1226,10 @@ const char* g_MemberTypeSignatures[] = {
         "MwFastArray<string>",
         "MwFastBuffer<string>",
         "MwFastBufferCat<string>",
-#ifndef TM1
         "wstring",
         "MwFastArray<wstring>",
         "MwFastBuffer<wstring>",
         "MwFastBufferCat<wstring>",
-#endif
         "vec2",
         "MwFastArray<vec2>",
         "MwFastBuffer<vec2>",

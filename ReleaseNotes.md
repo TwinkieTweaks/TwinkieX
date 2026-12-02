@@ -4,3 +4,16 @@
 - Added more types for nod explorer
 - Added stable approach for hooking
 - Fixed several instability issues
+- Every 32-bit game now uses the same DLL (TwinkieX86.dll), and TMCN uses TwinkieX64.dll. The game is detected when it starts
+- Added coroutines (startnew, yield, sleep) and run contexts (Meta::StartWithRunContext, awaitable.WithRunContext)
+- Added the callbacks other than Main and Render, like Update, RenderInterface, OnKeyPress, SimulationStep and OnLoadCallback
+- Added RegisterLoadCallback and UnregisterLoadCallback
+- Added plugin settings ([Setting]), which are saved when the game exits
+- Added throw and getExceptionInfo
+- Added NanoVG and ImPlot, and switched to the docking version of Dear ImGui
+- Added PROC, ACTION and MwId support to the nod explorer and the C++ API
+- Logs are now more detailed, with timestamps, with debug builds being more verbose
+- C++ modules are now .txm files: a zip archive with a ...X86.dll and a ...X64.dll at its root.
+- Removed TwinkTrackmania::GetInputPort from the C++ API
+- Fixed a crash when resizing the window, and fullscreen issues (#12)
+- Fixed MwClassInfo.Members in Reflection only filling its first entry

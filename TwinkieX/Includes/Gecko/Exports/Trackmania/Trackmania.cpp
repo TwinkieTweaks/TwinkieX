@@ -11,7 +11,7 @@ namespace Gecko::Exports::Trackmania
 {
 	std::unordered_map<uint32_t, CMwClassInfo*> ClassIDToInfo;
 	std::unordered_map<std::string, CMwClassInfo*> ClassNameToInfo;
-#ifdef TMCN
+#ifdef X64
 	std::unordered_map<uint32_t, CMwEnumInfo*> EnumIDToInfo;
 	std::unordered_map<std::string, CMwEnumInfo*> EnumNameToInfo;
 #endif
@@ -171,7 +171,7 @@ namespace Gecko::Exports::Trackmania
 			CFastArrayGen* NewArray = new (Memory) CFastArrayGen();
 			OwnedArrays.insert(NewArray);
 
-#ifdef GAMEBOX
+#ifdef X86
 			// Also copy the vftable because yes, arrays have vftables now
 			// Evil hack incoming
 			static uintptr_t CachedVf = 0;
@@ -332,7 +332,7 @@ namespace Gecko::Exports::Trackmania
 	since   v0.1.0
 	!CompatMeta
 	*/
-#ifdef TMCN
+#ifdef X64
 	GECKO_EXPORT_FN_EX(s_Exports, "", "CGameCtnApp@ GetApp()", asFUNCTION(GetApp), asCALL_STDCALL);
 #else
 	GECKO_EXPORT_FN_EX(s_Exports, "", "CGameApp@ GetApp()", asFUNCTION(GetApp), asCALL_STDCALL);
@@ -360,7 +360,7 @@ namespace Gecko::Exports::Trackmania
 	{
 		using enum CMwMemberInfo::EType;
 
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
 		case BOOL:
 		case INT:
@@ -369,9 +369,7 @@ namespace Gecko::Exports::Trackmania
 		case NATURALRANGE:
 		case REAL:
 		case REALRANGE:
-#if defined(TMCN) || defined(TMU)
 		case ID:
-#endif
 			return sizeof(uint32_t);
 		case VEC2:
 			return sizeof(float) * 2;
@@ -384,7 +382,7 @@ namespace Gecko::Exports::Trackmania
 			return sizeof(float) * 6;
 		case ISO4:
 			return sizeof(float) * 12;
-#ifdef TMCN
+#ifdef X64
 		case INT2:
 		case NAT2:
 			return sizeof(uint32_t) * 2;
@@ -404,7 +402,7 @@ namespace Gecko::Exports::Trackmania
 		CMwNod* Nod = (CMwNod*)Script->GetObject();
 		CMwMemberInfo* Member = (CMwMemberInfo*)Script->GetAuxiliary();
 
-		if (Member->MemberType == CLASS)
+		if (Member->GetType() == CLASS)
 		{
 			Script->SetReturnAddress(gTwinkie.TrackmaniaMgr.ParamGet<CMwNod*>(Nod, Member));
 			return;
@@ -414,7 +412,7 @@ namespace Gecko::Exports::Trackmania
 		size_t Size = VirtualValueSize(Member);
 		if (const uint8_t* Source = gTwinkie.TrackmaniaMgr.ParamGet<uint8_t>(Nod, Member)) memcpy(Value, Source, Size);
 
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
 		case BOOL:
 			Script->SetReturnByte(*(const uint32_t*)Value != 0);
@@ -444,7 +442,7 @@ namespace Gecko::Exports::Trackmania
 
 		uint32_t Bool = 0;
 		void* Value = nullptr;
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
 		case CLASS:
 			Value = Script->GetArgObject(0);
@@ -467,9 +465,9 @@ namespace Gecko::Exports::Trackmania
 	{
 		using enum CMwMemberInfo::EType;
 
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
-		case CLASS: return std::format("{}@", ((CMwMemberInfoClass*)Member)->ClassInfo->GetName());
+		case CLASS: return std::format("{}@", ((CMwMemberInfoClass*)Member)->GetClassInfo()->GetName());
 		case BOOL: return "bool";
 		case INT:
 		case INTRANGE: return "int";
@@ -483,15 +481,13 @@ namespace Gecko::Exports::Trackmania
 		case VEC4: return "vec4";
 		case ISO3: return "iso3";
 		case ISO4: return "iso4";
-#ifdef TMCN
+#ifdef X64
 		case INT2: return "int2";
 		case INT3: return "int3";
 		case NAT2: return "nat2";
 		case NAT3: return "nat3";
 #endif
-#if defined(TMCN) || defined(TMU)
 		case ID: return "MwId";
-#endif
 		default: return {};
 		}
 	}
@@ -519,46 +515,43 @@ namespace Gecko::Exports::Trackmania
 	{
 		template<typename StrT> struct Traits;
 		template<> struct Traits<CFastString> { using Script = std::string; static constexpr const char* Name = "string"; };
-#ifndef TM1
 		template<> struct Traits<CFastStringInt> { using Script = std::wstring; static constexpr const char* Name = "wstring"; };
-#endif
 		template<typename StrT> using ScriptT = typename Traits<StrT>::Script;
 
 
 		static std::string Read(const CFastString& Str)
 		{
-			if (!Str.CStr) return {};
-#ifdef TM1
-			return std::string(Str.CStr, strnlen(Str.CStr, Str.Count));
-#else
-			return std::string(Str.CStr, Str.Count);
+			const char* CStr = Str.GetCStr();
+			if (!CStr) return {};
+#ifdef X86
+			if (IsGame(EGame::Trackmania1)) return std::string(CStr, strnlen(CStr, Str.GetLength() + 1));
 #endif
+			return std::string(CStr, Str.GetLength());
 		}
 
-#ifndef TM1
 		static std::wstring Read(const CFastStringInt& Str)
 		{
-			if (!Str.CStr) return {};
-			return std::wstring(Str.CStr, Str.Count);
+			if (!Str.GetCStr()) return {};
+			return std::wstring(Str.GetCStr(), Str.GetLength());
 		}
-#endif
 
 		template<typename StrT>
 		static uintptr_t SetLengthFn()
 		{
 			constexpr bool Wide = not std::is_same_v<StrT, CFastString>;
-#if defined(TMCN)
+#ifdef X64
 			static const std::vector<const char*> NarrowSigs = { "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 8B DA 3B 51 08 74 ?? 45 33 C9 8B D3 45 8D 41 01 E8 ?? ?? ?? ?? 48 8B 07 C6 04 03 00 89 5F 08" };
 			static const std::vector<const char*> WideSigs = { "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 8B DA 3B 51 08 74 ?? 45 33 C9 8B D3 45 8D 41 01 E8 ?? ?? ?? ?? 48 8B 07 33 C9 66 89 0C 58 89 5F 08" };
-#elif defined(TM1)
-			static const std::vector<const char*> NarrowSigs = { "8B 44 24 04 53 55 8B E9 8D 58 01 3B 5D 04 56 57 74 ?? 8B 4D 08 51 E8 ?? ?? ?? ?? 33 C0 83 C4 04 3B D8 89 45 08 89 45 04 74 ?? 53 89 5D 04 E8 ?? ?? ?? ?? 83 C4 04 89 45 08" };
-			static const std::vector<const char*> WideSigs;
 #else
-			static const std::vector<const char*> NarrowSigs = {
-				"53 56 8B 74 24 0C 57 8B F9 8B 1F 3B F3 74 ?? 6A 00 6A 01 56 E8 ?? ?? ?? ?? 8B 47 04 C6 04 06 00 89 37",
-				"53 56 8B F1 8B ?? 57 8B 7C 24 10 3B FB 74 ?? 6A 00 6A 01 57 E8 ?? ?? ?? ?? 8B 46 04 C6 04 07 00 89 3E",
-			};
-			static const std::vector<const char*> WideSigs = { "53 56 8B 74 24 0C 57 8B F9 8B 1F 3B F3 74 ?? 6A 00 6A 01 56 E8 ?? ?? ?? ?? 8B 47 04 66 C7 04 70 00 00 89 37" };
+			static const std::vector<const char*> NarrowSigs = IsGame(EGame::Trackmania1)
+				? std::vector<const char*>{ "8B 44 24 04 53 55 8B E9 8D 58 01 3B 5D 04 56 57 74 ?? 8B 4D 08 51 E8 ?? ?? ?? ?? 33 C0 83 C4 04 3B D8 89 45 08 89 45 04 74 ?? 53 89 5D 04 E8 ?? ?? ?? ?? 83 C4 04 89 45 08" }
+				: std::vector<const char*>{
+					"53 56 8B 74 24 0C 57 8B F9 8B 1F 3B F3 74 ?? 6A 00 6A 01 56 E8 ?? ?? ?? ?? 8B 47 04 C6 04 06 00 89 37",
+					"53 56 8B F1 8B ?? 57 8B 7C 24 10 3B FB 74 ?? 6A 00 6A 01 57 E8 ?? ?? ?? ?? 8B 46 04 C6 04 07 00 89 3E",
+				};
+			static const std::vector<const char*> WideSigs = IsGame(EGame::Trackmania1)
+				? std::vector<const char*>{}
+				: std::vector<const char*>{ "53 56 8B 74 24 0C 57 8B F9 8B 1F 3B F3 74 ?? 6A 00 6A 01 56 E8 ?? ?? ?? ?? 8B 47 04 66 C7 04 70 00 00 89 37" };
 #endif
 			static const uintptr_t Fn = []
 			{
@@ -577,24 +570,27 @@ namespace Gecko::Exports::Trackmania
 			using CharT = typename ScriptT<StrT>::value_type;
 			uintptr_t Fn = SetLengthFn<StrT>();
 			if (!Fn) return false;
-#ifdef TM1
-			((void(__thiscall*)(StrT*, uint32_t, const CharT*))Fn)(Str, (uint32_t)Value.size(), Value.data());
-#else
-			if (!Str->CStr) return false;
-#ifdef GAMEBOX
+#ifdef X86
+			if (IsGame(EGame::Trackmania1))
+			{
+				((void(__thiscall*)(StrT*, uint32_t, const CharT*))Fn)(Str, (uint32_t)Value.size(), Value.data());
+				return true;
+			}
+#endif
+			if (!Str->GetCStr()) return false;
+#ifdef X86
 			((void(__thiscall*)(StrT*, uint32_t, int, int))Fn)(Str, (uint32_t)Value.size(), 0, 0);
 #else
 			((void(*)(StrT*, uint32_t))Fn)(Str, (uint32_t)Value.size());
 #endif
-			memcpy(Str->CStr, Value.data(), Value.size() * sizeof(CharT));
-#endif
+			memcpy((CharT*)Str->GetCStr(), Value.data(), Value.size() * sizeof(CharT));
 			return true;
 		}
 
 		template<typename StrT>
 		static ScriptT<StrT> Get(CMwNod* Nod, CMwMemberInfo* Member)
 		{
-			if (!TwinkTrackmania::IsVirtualGet(Member)) return Read(ReadAddr(StrT, (uintptr_t)Nod + Member->MemberOffset));
+			if (!TwinkTrackmania::IsVirtualGet(Member)) return Read(*(const StrT*)((uintptr_t)Nod + Member->MemberOffset));
 
 			struct
 			{
@@ -614,12 +610,7 @@ namespace Gecko::Exports::Trackmania
 		{
 			ScriptT<StrT> Copy = Value;
 			StrT Str{};
-			Str.CStr = Copy.data();
-#ifdef TM1
-			Str.Count = (uint32_t)Copy.size() + 1;
-#else
-			Str.Count = (uint32_t)Copy.size();
-#endif
+			Str.Set(Copy.data(), (uint32_t)Copy.size());
 			CMwStack Stack{};
 			gTwinkie.TrackmaniaMgr.PushToStack(&Stack, Member);
 			return !Nod->VirtualParam_Set(&Stack, &Str);
@@ -669,11 +660,8 @@ namespace Gecko::Exports::Trackmania
 
 		static void Register(asIScriptEngine* Engine, CMwClassInfo* Class, CMwMemberInfo* Member)
 		{
-#ifndef TM1
-			if (Member->MemberType == CMwMemberInfo::STRINGINT) Register<CFastStringInt>(Engine, Class, Member);
-			else
-#endif
-			Register<CFastString>(Engine, Class, Member);
+			if (Member->GetType() == CMwMemberInfo::STRINGINT) Register<CFastStringInt>(Engine, Class, Member);
+			else Register<CFastString>(Engine, Class, Member);
 		}
 
 		template<typename ArrayT, typename StrT>
@@ -681,7 +669,7 @@ namespace Gecko::Exports::Trackmania
 		{
 			auto Array = (ArrayT*)Gen->GetObject();
 			uint32_t Idx = Gen->GetArgDWord(0);
-			return Array->Ptr && Idx < Array->Size ? (StrT*)Array->Ptr + Idx : nullptr;
+			return Array->Ptr && Idx < Array->Size ? (StrT*)((uint8_t*)Array->Ptr + Idx * StrT::GetSize()) : nullptr;
 		}
 
 		template<typename ArrayT, typename StrT>
@@ -773,7 +761,7 @@ namespace Gecko::Exports::Trackmania
 			being   behavior
 			of      MwId
 			declare full
-			since   v0.2.0
+			since   v1.0.0
 			!CompatMeta
 			*/
 			Engine->RegisterObjectType("MwId", sizeof(uint32_t), asOBJ_VALUE | asOBJ_POD | asOBJ_APP_PRIMITIVE);
@@ -788,7 +776,7 @@ namespace Gecko::Exports::Trackmania
 			being   prop
 			of      MwId
 			declare full
-			since   v0.2.0
+			since   v1.0.0
 			!CompatMeta
 			*/
 			Engine->RegisterObjectProperty("MwId", "uint Value", 0);
@@ -801,7 +789,7 @@ namespace Gecko::Exports::Trackmania
 			being   method
 			of      MwId
 			declare full
-			since   v0.2.0
+			since   v1.0.0
 			!CompatMeta
 			*/
 			Engine->RegisterObjectMethod("MwId", "bool opEquals(const MwId&in) const", asFUNCTION(Equals), asCALL_CDECL_OBJLAST);
@@ -814,7 +802,7 @@ namespace Gecko::Exports::Trackmania
 			being   method
 			of      MwId
 			declare full
-			since   v0.2.0
+			since   v1.0.0
 			!CompatMeta
 			*/
 			Engine->RegisterObjectMethod("MwId", "string GetName() const", asFUNCTION(GetName), asCALL_CDECL_OBJLAST);
@@ -827,7 +815,7 @@ namespace Gecko::Exports::Trackmania
 			of      MwId
 			declare added
 			reason  Checks whether a named ID resolves to a name in the game's name table, or whether any other ID isn't an internal error
-			since   v0.2.0
+			since   v1.0.0
 			!CompatMeta
 			*/
 			Engine->RegisterObjectMethod("MwId", "bool IsValid() const", asFUNCTION(IsValid), asCALL_CDECL_OBJLAST);
@@ -866,7 +854,7 @@ namespace Gecko::Exports::Trackmania
 			case CMwStack::ITEM_VEC3: return "vec3";
 			case CMwStack::ITEM_ISO4: return "iso4";
 			case CMwStack::ITEM_STRING: return "string";
-#ifdef TMCN
+#ifdef X64
 			case CMwStack::ITEM_INT2: return "int2";
 			case CMwStack::ITEM_INT3: return "int3";
 			case CMwStack::ITEM_UINT3: return "nat3";
@@ -884,7 +872,7 @@ namespace Gecko::Exports::Trackmania
 			case CMwStack::ITEM_VEC2: return sizeof(float) * 2;
 			case CMwStack::ITEM_VEC3: return sizeof(float) * 3;
 			case CMwStack::ITEM_ISO4: return sizeof(float) * 12;
-#ifdef TMCN
+#ifdef X64
 			case CMwStack::ITEM_INT2: return sizeof(int32_t) * 2;
 			case CMwStack::ITEM_INT3:
 			case CMwStack::ITEM_UINT3: return sizeof(int32_t) * 3;
@@ -916,9 +904,7 @@ namespace Gecko::Exports::Trackmania
 		{
 			alignas(16) uint8_t Bytes[64] = {};
 			std::string Narrow;
-#ifndef TM1
 			std::wstring Wide;
-#endif
 		};
 
 		static void ReadArg(asIScriptGeneric* Gen, const ParamBinding& Param, Storage& Value)
@@ -945,15 +931,10 @@ namespace Gecko::Exports::Trackmania
 			{
 				Value.Narrow = *(const std::string*)Gen->GetArgAddress(Param.ArgIdx);
 				auto String = (CFastString*)Bytes;
-				String->CStr = Value.Narrow.data();
-#ifdef TM1
-				String->Count = (uint32_t)Value.Narrow.size() + 1;
-#else
-				String->Count = (uint32_t)Value.Narrow.size();
-#endif
+				String->Set(Value.Narrow.data(), (uint32_t)Value.Narrow.size());
 				break;
 			}
-#ifdef TMCN
+#ifdef X64
 			case CMwStack::ITEM_WSTRING:
 			{
 				Value.Wide = *(const std::wstring*)Gen->GetArgAddress(Param.ArgIdx);
@@ -992,7 +973,7 @@ namespace Gecko::Exports::Trackmania
 			case CMwStack::ITEM_STRING:
 				*(std::string*)Target = GameStrings::Read(*(const CFastString*)Bytes);
 				break;
-#ifdef TMCN
+#ifdef X64
 			case CMwStack::ITEM_WSTRING:
 				*(std::wstring*)Target = GameStrings::Read(*(const CFastStringInt*)Bytes);
 				break;
@@ -1026,7 +1007,7 @@ namespace Gecko::Exports::Trackmania
 			case CMwStack::ITEM_STRING:
 				new (Gen->GetAddressOfReturnLocation()) std::string(GameStrings::Read(*(const CFastString*)Bytes));
 				break;
-#ifdef TMCN
+#ifdef X64
 			case CMwStack::ITEM_WSTRING:
 				new (Gen->GetAddressOfReturnLocation()) std::wstring(GameStrings::Read(*(const CFastStringInt*)Bytes));
 				break;
@@ -1156,7 +1137,7 @@ namespace Gecko::Exports::Trackmania
 		ClassNameToInfo[Class->GetName()] = Class;
 		Engine->RegisterObjectType(Class->GetName().c_str(), 0, asOBJ_REF | asOBJ_NOCOUNT);
 
-		if (Class->CtorFn) Engine->RegisterObjectBehaviour(Class->GetName().c_str(), asBEHAVE_FACTORY, (Class->GetName() + std::string("@ f()")).c_str(), (uintptr_t)Class->CtorFn, asCALL_CDECL);
+		if (Class->GetCtorFn()) Engine->RegisterObjectBehaviour(Class->GetName().c_str(), asBEHAVE_FACTORY, (Class->GetName() + std::string("@ f()")).c_str(), (uintptr_t)Class->GetCtorFn(), asCALL_CDECL);
 	
 //		// TODO: Check if this is how enum registration should be
 //#ifdef TMCN
@@ -1203,14 +1184,14 @@ namespace Gecko::Exports::Trackmania
 			}
 		}
 
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
 		case CLASS:
 			Engine->RegisterObjectMethod(
 				Class->GetName().c_str(),
 				std::format(
 					"{}@ get_{}() property",
-					((CMwMemberInfoClass*)Member)->ClassInfo->GetName(), Member->GetName()
+					((CMwMemberInfoClass*)Member)->GetClassInfo()->GetName(), Member->GetName()
 				).c_str(),
 				asFUNCTION(VirtualGetAs),
 				asCALL_GENERIC,
@@ -1218,9 +1199,7 @@ namespace Gecko::Exports::Trackmania
 			);
 			break;
 		case STRING:
-#ifndef TM1
 		case STRINGINT:
-#endif
 			GameStrings::Register(Engine, Class, Member);
 			break;
 		default:
@@ -1244,7 +1223,7 @@ namespace Gecko::Exports::Trackmania
 	{
 		using enum CMwMemberInfo::EType;
 
-		switch (Member->MemberType)
+		switch (Member->GetType())
 		{
 		case CLASS:
 		{
@@ -1252,7 +1231,7 @@ namespace Gecko::Exports::Trackmania
 				Class->GetName().c_str(),
 				std::format(
 					"{}@ {}",
-					((CMwMemberInfoClass*)Member)->ClassInfo->GetName(), Member->GetName()
+					((CMwMemberInfoClass*)Member)->GetClassInfo()->GetName(), Member->GetName()
 				).c_str(),
 				Member->MemberOffset
 			);
@@ -1264,7 +1243,7 @@ namespace Gecko::Exports::Trackmania
 				Class->GetName().c_str(),
 				std::format(
 					"MwFastArray<{}@> {}",
-					((CMwMemberInfoClassArray*)Member)->ArrayClassInfo->GetName(), Member->GetName()
+					((CMwMemberInfoClassArray*)Member)->GetArrayClassInfo()->GetName(), Member->GetName()
 				).c_str(),
 				Member->MemberOffset
 			);
@@ -1280,7 +1259,7 @@ namespace Gecko::Exports::Trackmania
 		case VEC4:
 		case ISO3:
 		case ISO4:
-#ifdef TMCN
+#ifdef X64
 		case INT2:
 		case INT3:
 		case NAT2:
@@ -1311,11 +1290,9 @@ namespace Gecko::Exports::Trackmania
 		case ISO4BUFFER:
 		case STRINGARRAY:
 		case STRINGBUFFER:
-#ifndef TM1
 		case STRINGINTARRAY:
 		case STRINGINTBUFFER:
-#endif
-#ifdef TMCN
+#ifdef X64
 		case INT2ARRAY:
 		case INT3ARRAY:
 		case NAT2ARRAY:
@@ -1330,7 +1307,7 @@ namespace Gecko::Exports::Trackmania
 				Class->GetName().c_str(),
 				std::format(
 					"{} {}",
-					g_MemberTypeSignatures[Member->MemberType], 
+					g_MemberTypeSignatures[Member->GetType()], 
 					Member->GetName()
 				).c_str(),
 				Member->MemberOffset
@@ -1342,29 +1319,25 @@ namespace Gecko::Exports::Trackmania
 			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("int {}", Member->GetName()).c_str(), Member->MemberOffset);
 			break;
 		}
-#if defined(TMCN) || defined(TMU)
 		case ID:
 		{
 			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("MwId {}", Member->GetName()).c_str(), Member->MemberOffset);
 			break;
 		}
-#endif
 		case CLASSBUFFER:
 		{
 			Engine->RegisterObjectProperty(
 				Class->GetName().c_str(),
 				std::format(
 					"MwFastBuffer<{}@> {}",
-					((CMwMemberInfoClassArray*)Member)->ArrayClassInfo->GetName(), Member->GetName()
+					((CMwMemberInfoClassArray*)Member)->GetArrayClassInfo()->GetName(), Member->GetName()
 				).c_str(),
 				Member->MemberOffset
 			);
 			break;
 		}
 		case STRING:
-#ifndef TM1
 		case STRINGINT:
-#endif
 		{
 			GameStrings::Register(Engine, Class, Member);
 			break;
@@ -1385,13 +1358,13 @@ namespace Gecko::Exports::Trackmania
 		{
 			if (!TmEngine) continue;
 
-#ifdef GAMEBOX
+#ifdef X86
 			for (uint32_t ClassIdx = 0; ClassIdx < TmEngine->ClassesAmount; ClassIdx++)
 #else
 			for (auto& Class : TmEngine->Classes)
 #endif
 			{
-#ifdef GAMEBOX
+#ifdef X86
 				auto Class = TmEngine->Classes[ClassIdx];
 #endif
 				if (!Class) continue;
@@ -1403,13 +1376,13 @@ namespace Gecko::Exports::Trackmania
 		{
 			if (!TmEngine) continue;
 
-#ifdef GAMEBOX
+#ifdef X86
 			for (uint32_t ClassIdx = 0; ClassIdx < TmEngine->ClassesAmount; ClassIdx++)
 #else
 			for (auto& Class : TmEngine->Classes)
 #endif
 			{
-#ifdef GAMEBOX
+#ifdef X86
 				auto Class = TmEngine->Classes[ClassIdx];
 #endif
 				if (!Class) continue;
@@ -1417,9 +1390,9 @@ namespace Gecko::Exports::Trackmania
 				CMwClassInfo* Parent = Class;
 				while (Parent)
 				{
-					for (uint32_t MemberIdx = 0; MemberIdx < Parent->MembersAmount; MemberIdx++)
+					for (uint32_t MemberIdx = 0; MemberIdx < Parent->GetMembersAmount(); MemberIdx++)
 					{
-						CMwMemberInfo* Member = Parent->Members[MemberIdx];
+						CMwMemberInfo* Member = Parent->GetMembers()[MemberIdx];
 
 						if (auto TypeInfo = Engine->GetTypeInfoByName(Class->GetName().c_str()))
 						{
@@ -1438,18 +1411,18 @@ namespace Gecko::Exports::Trackmania
 							std::string MemberName = Member->GetName();
 							if (TypeInfo->GetMethodByName(("get_" + MemberName).c_str()) || TypeInfo->GetMethodByName(("set_" + MemberName).c_str()))
 								SkipMember = true;
-							if (Member->MemberType != CMwMemberInfo::PROC && Member->MemberType != CMwMemberInfo::ACTION && HasMethodNamed(TypeInfo, MemberName))
+							if (Member->GetType() != CMwMemberInfo::PROC && Member->GetType() != CMwMemberInfo::ACTION && HasMethodNamed(TypeInfo, MemberName))
 								SkipMember = true;
 							if (SkipMember) continue;
 						}
 
-						if (Member->MemberType == CMwMemberInfo::PROC)
+						if (Member->GetType() == CMwMemberInfo::PROC)
 						{
 							Procs::Register(Engine, Class, Member);
 							continue;
 						}
 
-						if (Member->MemberType == CMwMemberInfo::ACTION)
+						if (Member->GetType() == CMwMemberInfo::ACTION)
 						{
 							Actions::Register(Engine, Class, Member);
 							continue;
@@ -1470,13 +1443,13 @@ namespace Gecko::Exports::Trackmania
 		{
 			if (!TmEngine) continue;
 
-#ifdef GAMEBOX
+#ifdef X86
 			for (uint32_t ClassIdx = 0; ClassIdx < TmEngine->ClassesAmount; ClassIdx++)
 #else
 			for (auto& Class : TmEngine->Classes)
 #endif
 			{
-#ifdef GAMEBOX
+#ifdef X86
 				auto Class = TmEngine->Classes[ClassIdx];
 #endif
 				if (!Class) continue;
@@ -1546,9 +1519,7 @@ namespace Gecko::Exports::Trackmania
 
 		AllowStringSubtypes = true;
 		GameStrings::RegisterArrays<CFastString>(Engine);
-#ifndef TM1
-		GameStrings::RegisterArrays<CFastStringInt>(Engine);
-#endif
+		if (!IsGame(EGame::Trackmania1)) GameStrings::RegisterArrays<CFastStringInt>(Engine);
 		AllowStringSubtypes = false;
 
 		RegistrarFromTm(Engine);

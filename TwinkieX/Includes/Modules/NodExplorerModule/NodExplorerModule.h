@@ -8,7 +8,7 @@ namespace Gecko::Exports::Trackmania
 {
 	extern std::unordered_map<uint32_t, CMwClassInfo*> ClassIDToInfo;
 
-#ifdef TMCN
+#ifdef X64
 	extern std::unordered_map<uint32_t, CMwEnumInfo*> EnumIDToInfo;
 	extern std::unordered_map<std::string, CMwEnumInfo*> EnumNameToInfo;
 #endif

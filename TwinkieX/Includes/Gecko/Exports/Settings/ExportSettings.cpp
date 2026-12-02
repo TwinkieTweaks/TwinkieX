@@ -86,7 +86,7 @@ namespace Gecko::Exports::Settings
 	being   method
 	of      Section
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	SECTION_METHOD("void Clear()", Section_Clear);

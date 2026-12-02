@@ -26,7 +26,7 @@ namespace Gecko::Exports::ImGui
 		as      InputBlocking
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "InputBlocking", {
@@ -41,7 +41,7 @@ namespace Gecko::Exports::ImGui
 		as      WindowFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "WindowFlags", {
@@ -78,7 +78,7 @@ namespace Gecko::Exports::ImGui
 		as      ChildFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "ChildFlags", {
@@ -102,7 +102,7 @@ namespace Gecko::Exports::ImGui
 		as      ButtonFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "ButtonFlags", {
@@ -120,7 +120,7 @@ namespace Gecko::Exports::ImGui
 		being   enum
 		declare partial
 		reason  DragDropTargetBg is left out, since it's newer than this Dear ImGui
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "Col", {
@@ -196,7 +196,7 @@ namespace Gecko::Exports::ImGui
 		as      StyleVar
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "StyleVar", {
@@ -243,7 +243,7 @@ namespace Gecko::Exports::ImGui
 		as      FocusedFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "FocusedFlags", {
@@ -261,7 +261,7 @@ namespace Gecko::Exports::ImGui
 		as      ComboFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "ComboFlags", {
@@ -282,7 +282,7 @@ namespace Gecko::Exports::ImGui
 		as      SelectableFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "SelectableFlags", {
@@ -301,7 +301,7 @@ namespace Gecko::Exports::ImGui
 		as      TreeNodeFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TreeNodeFlags", {
@@ -333,7 +333,7 @@ namespace Gecko::Exports::ImGui
 		as      ItemFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "ItemFlags", {
@@ -352,7 +352,7 @@ namespace Gecko::Exports::ImGui
 		as      InputTextFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "InputTextFlags", {
@@ -389,7 +389,7 @@ namespace Gecko::Exports::ImGui
 		as      SliderFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "SliderFlags", {
@@ -408,7 +408,7 @@ namespace Gecko::Exports::ImGui
 		as      ColorEditFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "ColorEditFlags", {
@@ -446,7 +446,7 @@ namespace Gecko::Exports::ImGui
 		as      SeparatorFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "SeparatorFlags", {
@@ -463,7 +463,7 @@ namespace Gecko::Exports::ImGui
 		as      TableFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TableFlags", {
@@ -511,7 +511,7 @@ namespace Gecko::Exports::ImGui
 		as      TableRowFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TableRowFlags", {
@@ -526,7 +526,7 @@ namespace Gecko::Exports::ImGui
 		as      TableColumnFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TableColumnFlags", {
@@ -560,7 +560,7 @@ namespace Gecko::Exports::ImGui
 		as      TableBgTarget
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TableBgTarget", {
@@ -577,7 +577,7 @@ namespace Gecko::Exports::ImGui
 		as      TabBarFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TabBarFlags", {
@@ -601,7 +601,7 @@ namespace Gecko::Exports::ImGui
 		as      TabItemFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "TabItemFlags", {
@@ -623,7 +623,7 @@ namespace Gecko::Exports::ImGui
 		as      SortDirection
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "SortDirection", {
@@ -639,7 +639,7 @@ namespace Gecko::Exports::ImGui
 		as      Cond
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "Cond", {
@@ -657,7 +657,7 @@ namespace Gecko::Exports::ImGui
 		as      Key
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "Key", {
@@ -802,7 +802,7 @@ namespace Gecko::Exports::ImGui
 		as      MouseButton
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "MouseButton", {
@@ -818,7 +818,7 @@ namespace Gecko::Exports::ImGui
 		as      HoveredFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "HoveredFlags", {
@@ -852,7 +852,7 @@ namespace Gecko::Exports::ImGui
 		as      InputFlags
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "InputFlags", {
@@ -876,7 +876,7 @@ namespace Gecko::Exports::ImGui
 		as      MouseCursor
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterEnum(Engine, "MouseCursor", {

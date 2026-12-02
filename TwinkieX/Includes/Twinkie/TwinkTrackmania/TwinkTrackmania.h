@@ -53,14 +53,14 @@ public:
 	// Gets the address to the Viewport of the main app
 	TWINKIEX_API __declspec(noinline) CMwNod* GetViewport();
 
-	// Gets the game's DirectX device, as LPDIRECT3DDEVICE9 for GAMEBOX, and ID3D11Device for MANIAPLANET
+	// Gets the game's DirectX device, as LPDIRECT3DDEVICE9 for X86, and ID3D11Device for MANIAPLANET
 	TWINKIEX_API __declspec(noinline) uintptr_t GetDirectXDevice();
 
 	// Gets the engine manager that contains all classes
 	TWINKIEX_API __declspec(noinline) CMwEngineManager* GetEngineManager();
 
-#ifdef GAMEBOX
-	// Sees if the intro when launching the game is over or not. Only for GAMEBOX
+#ifdef X86
+	// Sees if the intro when launching the game is over or not. Only for X86
 	TWINKIEX_API __declspec(noinline) bool GetIsIntroOver();
 #endif
 
@@ -98,7 +98,7 @@ public:
 
 	static bool IsVirtualGet(const CMwMemberInfo* MemberInfo)
 	{
-#ifdef TMCN
+#ifdef X64
 		if (MemberInfo->MemberFlags & CMwMemberInfo::VIRTUAL_GET) return true;
 #endif
 		return MemberInfo->MemberOffset == 0xFFFFFFFFU;
@@ -106,7 +106,7 @@ public:
 
 	static bool IsVirtualSet(const CMwMemberInfo* MemberInfo)
 	{
-#ifdef TMCN
+#ifdef X64
 		if (MemberInfo->MemberFlags & CMwMemberInfo::VIRTUAL_SET) return true;
 #endif
 		return MemberInfo->MemberOffset == 0xFFFFFFFFU;
@@ -143,13 +143,13 @@ public:
 	// Gets the game type.
 	TWINKIEX_API __declspec(noinline) EGame GetGame();
 
-#ifdef MANIAPLANET
+#ifdef X64
 	// Gets the game's DirectX swap chain, only for TMCN/D3D11
 	TWINKIEX_API __declspec(noinline) uintptr_t GetDirectXSwapChain();
 #endif
 
 private:
-#ifdef GAMEBOX
+#ifdef X86
 	struct SigOperand
 	{
 		const char* Sig;
@@ -163,7 +163,7 @@ private:
 	static bool IsDirectXDevice(uintptr_t Device);
 #endif
 
-#ifdef TMCN
+#ifdef X64
 	struct MwIdNameChunk
 	{
 		const uint32_t* Offsets;
@@ -183,14 +183,14 @@ private:
 		const char* Ptr;
 		uint32_t Length;
 	};
-#elif defined(TM1)
-	struct MwIdNameTable
+#else
+	struct MwIdNameTableTM1
 	{
 		uint32_t Count;
-		const CFastString* Names;
+		const TM1::CFastString* Names;
 		uint32_t Capacity;
 	};
-#else
+
 	struct MwIdNameChunk
 	{
 		uint32_t Unknown;
@@ -203,8 +203,7 @@ private:
 		uint32_t PoolSize;
 		const char* Pool;
 		uint32_t PoolCapacity;
-		MwIdNameChunk Chunks[O_MWID_MAXCHUNKS];
-		uint32_t ChunkCount;
+		MwIdNameChunk Chunks[1];
 	};
 #endif
 
@@ -214,7 +213,7 @@ private:
 template<typename ReturnT>
 TwinkTrackmania::GetterReturnT<typename ReturnT> TwinkTrackmania::VirtualParamGet(CMwNod* Nod, CMwMemberInfo* MemberInfo)
 {
-	// This variable is used only to not let the compiler optimize the type of Stack->Items for GAMEBOX to a single pointer.
+	// This variable is used only to not let the compiler optimize the type of Stack->Items for X86 to a single pointer.
 	static CMwStack* PreviousUsedStack = nullptr;
 
 	static thread_local VirtualGetResult<ReturnT> Result;
@@ -234,7 +233,7 @@ TwinkTrackmania::GetterReturnT<typename ReturnT> TwinkTrackmania::VirtualParamGe
 template<typename ReturnT>
 TwinkTrackmania::GetterReturnT<typename ReturnT> TwinkTrackmania::VirtualParamGet(CMwNod* Nod, const char* MemberName)
 {
-	// This variable is used only to not let the compiler optimize the type of Stack->Items for GAMEBOX to a single pointer.
+	// This variable is used only to not let the compiler optimize the type of Stack->Items for X86 to a single pointer.
 	static CMwStack* PreviousUsedStack = nullptr;
 
 	auto ClassInfo = Nod->MwGetClassInfo();
@@ -460,17 +459,12 @@ void* TToStackItem(std::vector<CMwStack::Item>& Args, ProcArgStorage& Storage, T
 		if constexpr (std::is_same_v<ArgT, std::string>) Copy->Text = Arg;
 		else if (Arg) Copy->Text = Arg;
 
-		Copy->String.CStr = Copy->Text.data();
-#ifdef TM1
-		Copy->String.Count = (uint32_t)Copy->Text.size() + 1;
-#else
-		Copy->String.Count = (uint32_t)Copy->Text.size();
-#endif
+		Copy->String.Set(Copy->Text.data(), (uint32_t)Copy->Text.size());
 		Storage.push_back(Copy);
 		Args.push_back(CMwStack::Item{ &Copy->String, CMwStack::ITEM_STRING });
 		return &Copy->String;
 	}
-#ifdef TMCN
+#ifdef X64
 	else if constexpr (std::is_convertible_v<ArgT, const wchar_t*> or std::is_same_v<ArgT, std::wstring>)
 	{
 		struct Holder
@@ -525,7 +519,7 @@ struct ProcReturnStorage<std::string>
 	using Type = CFastString;
 };
 
-#ifdef TMCN
+#ifdef X64
 template<>
 struct ProcReturnStorage<std::wstring>
 {
@@ -556,7 +550,7 @@ ReturnT TwinkTrackmania::CallProc(CMwNod* Nod, const char* Name, TArgs&&... Args
 		}
 	}
 
-	if (!MemberResult or MemberResult->MemberType != CMwMemberInfo::PROC) return Fail();
+	if (!MemberResult or MemberResult->GetType() != CMwMemberInfo::PROC) return Fail();
 
 	auto Params = ((CMwMemberInfoProc*)MemberResult)->GetParams();
 	auto OutParam = std::find_if(Params.begin(), Params.end(), [](const CMwMemberInfoProc::Param& Param) { return Param.Flags & CMwMemberInfoProc::PARAM_OUT; });
@@ -604,15 +598,10 @@ ReturnT TwinkTrackmania::CallProc(CMwNod* Nod, const char* Name, TArgs&&... Args
 		}
 		else if constexpr (std::is_same_v<ReturnT, std::string>)
 		{
-			if (!Result.CStr) return {};
-#ifdef TM1
-			// TM1 counts the null terminator
-			return std::string(Result.CStr);
-#else
-			return std::string(Result.CStr, Result.Count);
-#endif
+			if (!Result.GetCStr()) return {};
+			return std::string(Result.GetCStr(), Result.GetLength());
 		}
-#ifdef TMCN
+#ifdef X64
 		else if constexpr (std::is_same_v<ReturnT, std::wstring>)
 		{
 			return Result.CStr ? std::wstring(Result.CStr, Result.Count) : std::wstring();

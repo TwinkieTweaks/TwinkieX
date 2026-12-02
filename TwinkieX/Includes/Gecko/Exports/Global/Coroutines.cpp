@@ -236,7 +236,7 @@ namespace Gecko::Exports::Global
 		with    RunContext
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterEnum("RunContext");
@@ -263,7 +263,7 @@ namespace Gecko::Exports::Global
 		being   function
 		declare full
 		games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterGlobalFunction("awaitable@ StartWithRunContext(RunContext runContext, CoroutineFunc@+ func)", asFUNCTION(StartNew<1>), asCALL_GENERIC);
@@ -290,7 +290,7 @@ namespace Gecko::Exports::Global
 		being   behavior
 		of      ref
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		/*
@@ -304,7 +304,7 @@ namespace Gecko::Exports::Global
 		being   method
 		of      ref
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		RegisterScriptHandle(Engine);
@@ -317,7 +317,7 @@ namespace Gecko::Exports::Global
 		being   behavior
 		of      awaitable
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterObjectType("awaitable", 0, asOBJ_REF);
@@ -332,7 +332,7 @@ namespace Gecko::Exports::Global
 		being   method
 		of      awaitable
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterObjectMethod("awaitable", "bool IsRunning()", asFUNCTION(Awaitable_IsRunning), asCALL_CDECL_OBJLAST);
@@ -346,7 +346,7 @@ namespace Gecko::Exports::Global
 		of      awaitable
 		declare full
 		games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterObjectMethod("awaitable", "awaitable@ WithRunContext(int)", asFUNCTION(Awaitable_WithRunContext), asCALL_CDECL_OBJLAST);
@@ -363,7 +363,7 @@ namespace Gecko::Exports::Global
 		with    void CoroutineFuncUserdataString(const string&in)
 		being   funcdef
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterFuncdef("void CoroutineFunc()");
@@ -388,7 +388,7 @@ namespace Gecko::Exports::Global
 		with    awaitable@ startnew(CoroutineFuncUserdataString@ func, const string&in userdata)
 		being   function
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterGlobalFunction("awaitable@ startnew(CoroutineFunc@+ func)", asFUNCTION(StartNew<0>), asCALL_GENERIC);
@@ -410,7 +410,7 @@ namespace Gecko::Exports::Global
 		with    void sleep(uint64 ms)
 		being   function
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterGlobalFunction("void await(awaitable@+)", asFUNCTION(AwaitOne), asCALL_CDECL);

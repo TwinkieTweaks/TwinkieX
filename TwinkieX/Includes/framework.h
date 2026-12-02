@@ -40,7 +40,7 @@
 #pragma warning(push)
 
 // DirectX (11 for TMCN, 9 otherwise)
-#ifdef MANIAPLANET
+#ifdef X64
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -66,7 +66,7 @@
 
 #include <imgui/imgui.h>
 
-#ifdef GAMEBOX
+#ifdef X86
 #include <imgui/imgui_impl_dx9.h>
 #else
 #include <imgui/imgui_impl_dx11.h>

@@ -21,6 +21,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 #include <Twinkie/TwinkNvg/TwinkNvg.h>
 #include <Gecko/Exports/imgui/Texture/Texture.h>
+#include <Twinkie/Twinkie.h>
 
 // Namespace
 
@@ -30,7 +31,7 @@ namespace TwinkUiState
 	// The original present function definition for the device.
 	PresentFn oPresent = 0;
 
-#ifdef O_V_RESET
+#ifdef X86
 	ResetFn oReset = 0;
 #endif
 
@@ -55,7 +56,7 @@ namespace TwinkUiState
 	// Whether the process is exiting, in which case teardown must be skipped
 	bool ProcessTerminating = false;
 
-#ifdef MANIAPLANET
+#ifdef X64
 	// The DirectX11 context.
 	DirectXContext* Context;
 
@@ -63,7 +64,7 @@ namespace TwinkUiState
 	ID3D11RenderTargetView* MainRenderTargetView = nullptr;
 
 	ResizeBuffersFn oResizeBuffers = nullptr;
-#elif defined(GAMEBOX)
+#elif defined(X86)
 	// The new window size, when the window is resized.
 	unsigned int WindowWidth = 0;
 	// The new window size, when the window is resized.
@@ -278,18 +279,20 @@ void TwinkUi::Render()
 			{
 				case PickModule:
 				{
-					LoadLibrary(FilePicker->FinalPath.c_str());
+					std::filesystem::path ModulePath = FilePicker->FinalPath;
+					if (_wcsicmp(ModulePath.extension().c_str(), L".txm") == 0) Twinkie::LoadModuleArchive(ModulePath);
+					else LoggertTwink.warn(LogFormat("{} isn't a .txm module, so it wasn't loaded", ModulePath.filename().string()));
 					break;
 				}
 				case PickFont:
 				{
 					char8_t UTF8FontPath[1025]{};
-#ifdef TMCN
+#ifdef X64
 #pragma warning(push)
 #pragma warning(disable : 4267) // warning that fires when casting size_t to int in 64-bit
 #endif
 					WideCharToMultiByte(CP_UTF8, 0, FilePicker->FinalPath.c_str(), FilePicker->FinalPath.length(), (char*)UTF8FontPath, 1024, NULL, NULL);
-#ifdef TMCN
+#ifdef X64
 #pragma warning(pop)
 #endif
 					Font = AddFont((char*)UTF8FontPath);
@@ -363,7 +366,7 @@ __declspec(noinline) void TwinkUi::Update(std::filesystem::path pDocumentsFolder
 	LoggertTwink.verbose(LogFormat("Created {} modules", this->Modules.size()));
 
 	// TMCN
-#ifdef MANIAPLANET
+#ifdef X64
 	// Get the context for later use with dear ImGui
 	TwinkUiState::Device->GetImmediateContext(&TwinkUiState::Context);
 
@@ -398,7 +401,7 @@ __declspec(noinline) void TwinkUi::Update(std::filesystem::path pDocumentsFolder
 	LoggertTwink.print(LogFormat("Hooked Present on the D3D9 device {:#x}", (uintptr_t)TwinkUiState::Device));
 	LoggertTwink.verbose(LogFormat("Original Present {:#x}", (uintptr_t)TwinkUiState::oPresent));
 
-#ifdef O_V_RESET
+#ifdef X86
 	Unprotect(VirtualPtr(O_V_RESET, (uintptr_t)TwinkUiState::Device), sizeof(uintptr_t));
 
 	// Hook Reset
@@ -408,7 +411,7 @@ __declspec(noinline) void TwinkUi::Update(std::filesystem::path pDocumentsFolder
 #endif
 }
 
-#if defined(GAMEBOX) && !defined(TMU)
+#ifdef X86
 static bool GetPresentParameters(IDirect3DDevice9* Device, D3DPRESENT_PARAMETERS& Params)
 {
 	IDirect3DSwapChain9* SwapChain = nullptr;
@@ -532,9 +535,9 @@ static LRESULT __stdcall WndProc(const HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 
 	switch (uMsg)
 	{
-#ifdef GAMEBOX
-#ifndef TMU
+#ifdef X86
 	case WM_SIZE:
+		if (IsGame(EGame::TrackmaniaUnited)) break;
 		if (wParam != SIZE_MINIMIZED)
 		{
 			TwinkUiState::WindowWidth = LOWORD(lParam);
@@ -544,6 +547,7 @@ static LRESULT __stdcall WndProc(const HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 		}
 		break;
 	case WM_PAINT:
+		if (IsGame(EGame::TrackmaniaUnited)) break;
 		if (TwinkUiState::ImGuiInit)
 		{
 			D3DPRESENT_PARAMETERS d3dpp = {};
@@ -565,7 +569,6 @@ static LRESULT __stdcall WndProc(const HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 			}
 		}
 		break;
-#endif
 #endif
 	case WM_FILE_SELECTED:
 		break;
@@ -589,7 +592,7 @@ static LRESULT __stdcall WndProc(const HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
 	return CallWindowProc(TwinkUiState::oWndProc, hWnd, uMsg, wParam, lParam);
 }
 
-#ifdef GAMEBOX
+#ifdef X86
 void InitImGui(DirectXDevice* Device)
 {
 	static std::string ImGuiIniFilePath = (TwinkUiState::UiMgr->DocumentsFolderPath / L"TwinkieX\\imgui.ini").string();
@@ -629,10 +632,11 @@ static long __stdcall hkPresent(LPDIRECT3DDEVICE9 pDevice, LPVOID A, LPVOID B, H
 		// Set our new window process
 		TwinkUiState::oWndProc = (WNDPROC)SetWindowLongPtr(TwinkUiState::Window, GWLP_WNDPROC, (LONG_PTR)WndProc);
 		// TMU already resizes the window by itself
-#ifndef TMU
-		D3DPRESENT_PARAMETERS PresentParams = {};
-		if (GetPresentParameters(pDevice, PresentParams) and PresentParams.Windowed) MakeWindowResizable();
-#endif
+		if (!IsGame(EGame::TrackmaniaUnited))
+		{
+			D3DPRESENT_PARAMETERS PresentParams = {};
+			if (GetPresentParameters(pDevice, PresentParams) and PresentParams.Windowed) MakeWindowResizable();
+		}
 
 		LoggertTwink.verbose(LogFormat("First Present on thread {}, window {:#x}", GetCurrentThreadId(), (uintptr_t)TwinkUiState::Window));
 		InitImGui(pDevice);
@@ -698,17 +702,15 @@ static long __stdcall hkPresent(LPDIRECT3DDEVICE9 pDevice, LPVOID A, LPVOID B, H
 	return TwinkUiState::oPresent(pDevice, A, B, C, D);
 }
 
-#ifdef O_V_RESET
+#ifdef X86
 static long __stdcall hkReset(LPDIRECT3DDEVICE9 pDevice, D3DPRESENT_PARAMETERS* pParams)
 {
 	if (!TwinkUiState::ImGuiInit) return TwinkUiState::oReset(pDevice, pParams);
-#ifndef TMU
-	if (pParams and pParams->Windowed and TwinkUiState::WindowWidth and TwinkUiState::WindowHeight)
+	if (!IsGame(EGame::TrackmaniaUnited) and pParams and pParams->Windowed and TwinkUiState::WindowWidth and TwinkUiState::WindowHeight)
 	{
 		pParams->BackBufferWidth = TwinkUiState::WindowWidth;
 		pParams->BackBufferHeight = TwinkUiState::WindowHeight;
 	}
-#endif
 	ImGui_ImplDX9_InvalidateDeviceObjects();
 	TwinkNvg::Invalidate();
 	const HRESULT result = TwinkUiState::oReset(pDevice, pParams);
@@ -720,7 +722,7 @@ static long __stdcall hkReset(LPDIRECT3DDEVICE9 pDevice, D3DPRESENT_PARAMETERS* 
 	return result;
 }
 #endif
-#elif defined(MANIAPLANET)
+#elif defined(X64)
 void InitImGui(DirectXContext* Context, DirectXDevice* Device)
 {
 	ImGui::CreateContext();

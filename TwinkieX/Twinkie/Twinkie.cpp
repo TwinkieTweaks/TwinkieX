@@ -5,6 +5,8 @@
 #include <Twinkie/Twinkie.h>
 #include <DiscordGameSDK/DiscordStuff.h>
 #include <Gecko/Gecko.h>
+#include <ZipArchive/ZipArchive.h>
+#include <fstream>
 
 // The global Twinkie object, used to manage all other managers.
 Twinkie gTwinkie;
@@ -74,7 +76,7 @@ Twinkie::~Twinkie()
 	
 	MH_Uninitialize();
 	ImPlot::DestroyContext();
-#ifdef MANIAPLANET
+#ifdef X64
 	ImGui_ImplDX11_Shutdown();
 	ImGui_ImplWin32_Shutdown();
 	ImGui::DestroyContext();
@@ -91,6 +93,65 @@ Twinkie::~Twinkie()
 // END Behaviors
 
 // Methods
+
+static bool EndsWithNoCase(std::u8string_view Text, std::u8string_view Suffix)
+{
+	if (Text.size() < Suffix.size()) return false;
+	return std::equal(Suffix.rbegin(), Suffix.rend(), Text.rbegin(), [](char8_t A, char8_t B)
+	{
+		return std::tolower((unsigned char)A) == std::tolower((unsigned char)B);
+	});
+}
+
+static bool FileHasContents(const std::filesystem::path& Path, const std::vector<char8_t>& Data)
+{
+	std::error_code Error;
+	if (std::filesystem::file_size(Path, Error) != Data.size() or Error) return false;
+
+	std::ifstream In(Path, std::ios::binary);
+	std::vector<char8_t> Existing(Data.size());
+	return In.read((char*)Existing.data(), (std::streamsize)Existing.size()) and Existing == Data;
+}
+
+void Twinkie::LoadModuleArchive(const std::filesystem::path& ArchivePath)
+{
+#ifdef X64
+	constexpr std::u8string_view Suffix = u8"X64.dll";
+#else
+	constexpr std::u8string_view Suffix = u8"X86.dll";
+#endif
+	std::string ArchiveName = ArchivePath.filename().string();
+
+	ZipArchive Archive(ArchivePath);
+	for (auto& File : Archive)
+	{
+		std::u8string_view Name = File.Filename;
+		if (Name.find_first_of(u8"/\\") != std::u8string_view::npos or not EndsWithNoCase(Name, Suffix)) continue;
+
+		std::error_code Error;
+		std::filesystem::path Folder = std::filesystem::temp_directory_path(Error) / "TwinkieX" / "Modules" / ArchivePath.stem();
+		std::filesystem::create_directories(Folder, Error);
+		std::filesystem::path Extracted = Folder / std::filesystem::path(Name);
+		LoggertTwink.verbose(LogFormat("Using {} from module {}, extracted to {}", (const char*)std::u8string(Name).c_str(), ArchiveName, Extracted.string()));
+
+		if (not FileHasContents(Extracted, File.Data))
+		{
+			std::ofstream Out(Extracted, std::ios::binary | std::ios::trunc);
+			if (not Out.write((const char*)File.Data.data(), (std::streamsize)File.Data.size()))
+			{
+				LoggertTwink.error(LogFormat("Couldn't extract module {} to {}", ArchiveName, Extracted.string()));
+				return;
+			}
+		}
+
+		LoggertTwink.print(LogFormat("Loading module {}", ArchiveName));
+		if (HMODULE Module = LoadLibraryW(Extracted.wstring().c_str())) LoggertTwink.verbose(LogFormat("Loaded module {} at {:#x}", ArchiveName, (uintptr_t)Module));
+		else LoggertTwink.error(LogFormat("Couldn't load module {}: error {}", ArchiveName, GetLastError()));
+		return;
+	}
+
+	LoggertTwink.print(LogFormat("Module {} has no *{} at its root, skipping it", ArchiveName, (const char*)std::u8string(Suffix).c_str()));
+}
 
 void Twinkie::Update()
 {
@@ -122,11 +183,13 @@ void Twinkie::Update()
 	auto ModulesFolder = DocumentsFolderPath / "TwinkieX\\Modules";
 	for (const auto& File : std::filesystem::directory_iterator(ModulesFolder, FolderError))
 	{
-		if (File.path().extension() != ".dll") continue;
+		if (File.path().extension() != ".txm")
+		{
+			LoggertTwink.verbose(LogFormat("Skipping {}, it isn't a .txm module", File.path().filename().string()));
+			continue;
+		}
 
-		LoggertTwink.print(LogFormat("Loading module {}", File.path().filename().string()));
-		if (HMODULE Module = LoadLibraryW(File.path().wstring().c_str())) LoggertTwink.verbose(LogFormat("Loaded module {} at {:#x}", File.path().filename().string(), (uintptr_t)Module));
-		else LoggertTwink.error(LogFormat("Couldn't load module {}: error {}", File.path().filename().string(), GetLastError()));
+		LoadModuleArchive(File.path());
 	}
 	if (FolderError == std::errc::no_such_file_or_directory) LoggertTwink.verbose(LogFormat("No modules folder at {}", ModulesFolder.string()));
 	else if (FolderError) LoggertTwink.warn(LogFormat("Couldn't read the modules folder {}: {}", ModulesFolder.string(), FolderError.message()));

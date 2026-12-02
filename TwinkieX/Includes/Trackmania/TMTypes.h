@@ -70,11 +70,11 @@ using ActionFn = void(
 // Resizable non-templated array type, with 32-bit-sized elements, similar to CFastBuffer
 struct CFastBufferGen
 {
-#ifdef TMCN
+#ifdef X64
 	void* Ptr = nullptr;
 	uint32_t Size = 0;
 	uint32_t Capacity = 0;
-#elif defined(GAMEBOX)
+#elif defined(X86)
 	uint32_t Size = 0;
 	void* Ptr = nullptr;
 	uint32_t Capacity = 0;
@@ -101,11 +101,11 @@ struct CFastBufferGen
 template <typename T>
 struct CFastBuffer
 {
-#ifdef TMCN
+#ifdef X64
 	T* Ptr = nullptr;
 	uint32_t Size = 0;
 	uint32_t Capacity = 0;
-#elif defined(GAMEBOX)
+#elif defined(X86)
 	uint32_t Size = 0;
 	T* Ptr = nullptr;
 	uint32_t Capacity = 0;
@@ -131,7 +131,7 @@ struct CFastBuffer
 // Single-size non-templated 32-bit-size element array type, similar to CFastArray
 struct CFastArrayGen
 {
-#ifdef MANIAPLANET
+#ifdef X64
 	void* Ptr = nullptr;
 	uint32_t Size = 0;
 #else
@@ -161,7 +161,7 @@ struct CFastArrayGen
 template <typename T>
 struct CFastArray
 {
-#ifdef MANIAPLANET
+#ifdef X64
 	T* Ptr = nullptr;
 	uint32_t Size = 0;
 #else
@@ -193,9 +193,9 @@ struct CMwParam
 	void* Ptr;
 };
 
-#ifdef TMCN
+#ifdef X64
 // Information about a class' member
-// This class is exclusive to TMCN
+// This class is exclusive to X64
 struct CMwMemberInfo
 {
 	enum EType
@@ -518,6 +518,7 @@ struct CMwMemberInfo
 	};
 
 	std::string GetName() const;
+	EType GetType() const { return MemberType; }
 
 	enum EFlags 
 	{
@@ -572,7 +573,7 @@ struct CMwEnumInfo
 };
 
 // Information about a class
-// This class is exclusive to TMCN
+// This class is exclusive to X64
 struct CMwClassInfo
 {
 	uintptr_t* vf;
@@ -628,6 +629,10 @@ struct CMwClassInfo
 
 	std::string GetName() const;
 
+	ActionFn GetCtorFn() const { return CtorFn; }
+	CMwMemberInfo** GetMembers() const { return Members; }
+	uint32_t GetMembersAmount() const { return MembersAmount; }
+
 	uint32_t Pad0;
 };
 
@@ -638,6 +643,8 @@ struct CMwMemberInfoClass : CMwMemberInfo
 	CMwClassInfo* ClassInfo;
 	uint32_t ClassID;
 	uint32_t Pad;
+
+	CMwClassInfo* GetClassInfo() const { return ClassInfo; }
 };
 
 struct CMwMemberInfoRealRange : CMwMemberInfo
@@ -681,6 +688,9 @@ struct CMwMemberInfoClassArray : CMwMemberInfo
 	uint64_t Padding2;
 
 	CMwClassInfo* ArrayClassInfo;
+
+	CMwClassInfo* GetArrayClassInfo() const { return ArrayClassInfo; }
+	const char* GetElementNameSingular() const { return ElementNameSingular; }
 };
 
 struct CMwMemberInfoProc : CMwMemberInfo
@@ -742,12 +752,22 @@ struct CFastStringInt
 {
 	wchar_t* CStr;
 	uint32_t Count;
+
+	const wchar_t* GetCStr() const { return CStr; }
+	uint32_t GetLength() const { return Count; }
+	void Set(wchar_t* Str, uint32_t Length) { CStr = Str; Count = Length; }
+	static size_t GetSize() { return sizeof(CFastStringInt); }
 };
 
 struct CFastString
 {
 	char* CStr;
 	uint32_t Count;
+
+	const char* GetCStr() const { return CStr; }
+	uint32_t GetLength() const { return Count; }
+	void Set(char* Str, uint32_t Length) { CStr = Str; Count = Length; }
+	static size_t GetSize() { return sizeof(CFastString); }
 };
 
 // Pool of nods allocated in fixed-size blocks
@@ -762,37 +782,28 @@ struct CFastNodPool
 	CFastBuffer<CMwNod*> Nods;
 };
 #else
-#ifndef TM1
 struct CFastStringInt
 {
-	uint32_t Count;
-	wchar_t* CStr;
+	const wchar_t* GetCStr() const;
+	uint32_t GetLength() const;
+	void Set(wchar_t* Str, uint32_t Length);
+	static size_t GetSize();
+
+private:
+	uintptr_t Storage[3] = {};
 };
 
 struct CFastString
 {
-	uint32_t Count;
-	char* CStr;
-};
-#else
-struct CFastStringInt
-{
-	uint32_t Pad;
-	uint32_t Count;
-	char* CStr;
+	const char* GetCStr() const;
+	uint32_t GetLength() const;
+	void Set(char* Str, uint32_t Length);
+	static size_t GetSize();
+
+private:
+	uintptr_t Storage[3] = {};
 };
 
-struct CFastString
-{
-	void* Vtable;
-	// Includes the null terminator, so an empty string has a Count of 1
-	uint32_t Count;
-	char* CStr;
-};
-#endif
-
-// Information about a class' member
-// This class is shared between TM1, TMO, TMS, TMSX and ESWC
 struct CMwMemberInfo
 {
 	enum EType
@@ -824,12 +835,10 @@ struct CMwMemberInfo
 		ISO3ARRAY,
 		ISO3BUFFER,
 		ISO3BUFFERCAT,
-#ifdef TMU
 		ID,
 		IDARRAY,
 		IDBUFFER,
 		IDBUFFERCAT,
-#endif
 		NATURAL,
 		NATURALARRAY,
 		NATURALBUFFER,
@@ -844,12 +853,10 @@ struct CMwMemberInfo
 		STRINGARRAY,
 		STRINGBUFFER,
 		STRINGBUFFERCAT,
-#ifndef TM1
 		STRINGINT,
 		STRINGINTARRAY,
 		STRINGINTBUFFER,
 		STRINGINTBUFFERCAT,
-#endif
 		VEC2,
 		VEC2ARRAY,
 		VEC2BUFFER,
@@ -885,9 +892,10 @@ struct CMwMemberInfo
 	};
 
 	std::string GetName() const;
+	EType GetType() const;
+	static EType GetTypeFromGame(uint32_t GameType);
 
-	// Type of the member
-	EType MemberType;
+	uint32_t GameType;
 
 	// Member ID, unique between classes
 	uint32_t MemberID;
@@ -907,8 +915,6 @@ struct CMwMemberInfo
 	uint32_t MemberFlags2;
 };
 
-// Information about a class' member
-// This class is shared between TM1, TMO, TMS, TMSX and ESWC
 struct CMwClassInfo
 {
 	// Virtual function table pointer
@@ -928,16 +934,10 @@ struct CMwClassInfo
 
 	// Next class info, usually has nothing to do with this class
 	CMwClassInfo* NextClassInfo;
-#ifdef TM1
-	uint32_t unknown2;
-#endif
-	// Pointer to the class' constructor
-	ActionFn CtorFn;
 
-	// List of member infos
-	CMwMemberInfo** Members;
-	// Number of member infos in the list
-	uint32_t MembersAmount;
+	ActionFn GetCtorFn() const;
+	CMwMemberInfo** GetMembers() const;
+	uint32_t GetMembersAmount() const;
 
 	// Iterator function for the beginning of the members array
 	CMwMemberInfo** begin();
@@ -952,48 +952,15 @@ struct CMwClassInfo
 	std::string GetName() const;
 };
 
-// Info of a CLASS type member
 struct CMwMemberInfoClass : CMwMemberInfo
 {
-#ifndef TMU
-	uint32_t Pad0;
-#else
-	CMwClassInfo* ClassInfo;
-#endif
-
-	uint32_t Pad1;
-
-#ifndef TMU
-	CMwClassInfo* ClassInfo;
-#else
-	uint32_t Pad0;
-#endif
-
-	uint32_t Pad2;
+	CMwClassInfo* GetClassInfo() const;
 };
 
-// Info for a member who is an array of CLASSes (like CLASSBUFFER)
 struct CMwMemberInfoClassArray : CMwMemberInfo
 {
-	uint32_t Pad0;
-
-	uint32_t Pad1;
-
-	uint32_t Pad2;
-
-#ifndef TMU
-	const char* ElementNameSingular;
-#else
-	CMwClassInfo* ArrayClassInfo;
-#endif
-
-	uint32_t Pad3;
-
-#ifndef TMU
-	CMwClassInfo* ArrayClassInfo;
-#else
-	uint32_t Pad4;
-#endif
+	CMwClassInfo* GetArrayClassInfo() const;
+	const char* GetElementNameSingular() const;
 };
 
 // Info of a PROC type member
@@ -1031,46 +998,423 @@ struct CMwMemberInfoProc : CMwMemberInfo
 		uint8_t Flags;
 	};
 
-#ifndef TMU
-	// Except in TMU, member infos are longer than CMwMemberInfo, so the real flags are here instead of MemberFlags
+	// Null for virtual PROCs (VIRTUAL_SET), which are called through CMwNod::VirtualParam_Set instead
+	ProcFn GetMethod() const;
+
+	std::vector<Param> GetParams() const;
+
+	// The flags the game checks when calling the PROC
+	uint32_t GetFlags() const;
+};
+
+template<typename MemberInfoT>
+struct CMwClassInfoLayout
+{
+	// Virtual function table pointer
+	ActionFn* vftable;
+
+	// Class ID
+	uint32_t ClassID;
+
+	// Parent class' info, null if none
+	CMwClassInfoLayout* ParentClassInfo;
+
+	uint32_t unknown0;
+	uint32_t unknown1;
+	
+	// Class name
+	char* ClassName;
+
+	// Next class info, usually has nothing to do with this class
+	CMwClassInfoLayout* NextClassInfo;
+
+	// Pointer to the class' constructor
+	ActionFn CtorFn;
+
+	// List of member infos
+	MemberInfoT** Members;
+	// Number of member infos in the list
+	uint32_t MembersAmount;
+};
+
+template<typename MemberInfoT, typename ClassInfoT>
+struct CMwMemberInfoClassLayout : MemberInfoT
+{
+	uint32_t Pad0;
+	uint32_t Pad1;
+	ClassInfoT* ClassInfo;
+	uint32_t Pad2;
+};
+
+template<typename MemberInfoT, typename ClassInfoT>
+struct CMwMemberInfoClassArrayLayout : MemberInfoT
+{
+	uint32_t Pad0;
+	uint32_t Pad1;
+	uint32_t Pad2;
+	const char* ElementNameSingular;
+	uint32_t Pad3;
+	ClassInfoT* ArrayClassInfo;
+};
+
+template<typename MemberInfoT>
+struct CMwMemberInfoProcLayout : MemberInfoT
+{
+	// Member infos are longer than CMwMemberInfo, so the real flags are here instead of MemberFlags
 	uint32_t ProcFlags;
 	uint32_t ProcFlags2;
-#endif
 
-	// Null for virtual PROCs (VIRTUAL_SET), which are called through CMwNod::VirtualParam_Set instead
-	ProcFn Method;
+	CMwMemberInfoProc::ProcFn Method;
 
 	uint32_t ParamCount;
 	// A member type if below 0x1001000, otherwise a class ID, or an enum ID if its lowest 12 bits aren't 0
 	uint32_t* Params;
 	const char** ParamNames;
 	uint8_t* ParamFlags;
-
-	std::vector<Param> GetParams()
-	{
-		std::vector<Param> OutParams;
-
-		for (size_t ParamIdx = 0; ParamIdx < ParamCount; ParamIdx++)
-		{
-			uint32_t ParamType = Params[ParamIdx];
-			Type::EKind Kind = ParamType < 0x1001000 ? Type::VALUE : (ParamType & 0xFFF) ? Type::ENUM : Type::CLASS;
-
-			OutParams.push_back(Param{ Type{ Kind, ParamType }, ParamNames[ParamIdx], ParamFlags[ParamIdx] });
-		}
-
-		return OutParams;
-	}
-
-	// The flags the game checks when calling the PROC
-	uint32_t GetFlags() const
-	{
-#ifndef TMU
-		return ProcFlags;
-#else
-		return MemberFlags;
-#endif
-	}
 };
+
+namespace TMU
+{
+	struct CFastStringInt
+	{
+		uint32_t Count;
+		wchar_t* CStr;
+	};
+
+	struct CFastString
+	{
+		uint32_t Count;
+		char* CStr;
+	};
+
+	struct CMwMemberInfo
+	{
+		using EType = ::CMwMemberInfo::EType;
+		using enum ::CMwMemberInfo::EType;
+
+		// Type of the member
+		EType MemberType;
+
+		// Member ID, unique between classes
+		uint32_t MemberID;
+
+		// I have no idea
+		CMwParam* pParam;
+
+		// Offset of the member in the class instance, -1 for methods and virtual members
+		uint32_t MemberOffset;
+
+		// Member name
+		const char* MemberName;
+
+		// Flags for the member, see (EFlags)
+		uint32_t MemberFlags;
+		// Secondary flags for the member, see (EFlags)
+		uint32_t MemberFlags2;
+	};
+
+	using CMwClassInfo = CMwClassInfoLayout<CMwMemberInfo>;
+
+	struct CMwMemberInfoClass : CMwMemberInfo
+	{
+		CMwClassInfo* ClassInfo;
+		uint32_t Pad1;
+		uint32_t Pad0;
+		uint32_t Pad2;
+	};
+
+	struct CMwMemberInfoClassArray : CMwMemberInfo
+	{
+		uint32_t Pad0;
+		uint32_t Pad1;
+		uint32_t Pad2;
+		CMwClassInfo* ArrayClassInfo;
+		uint32_t Pad3;
+		uint32_t Pad4;
+	};
+
+	struct CMwMemberInfoProc : CMwMemberInfo
+	{
+		::CMwMemberInfoProc::ProcFn Method;
+
+		uint32_t ParamCount;
+		// A member type if below 0x1001000, otherwise a class ID, or an enum ID if its lowest 12 bits aren't 0
+		uint32_t* Params;
+		const char** ParamNames;
+		uint8_t* ParamFlags;
+	};
+}
+
+namespace TMO
+{
+	using TMU::CFastStringInt;
+	using TMU::CFastString;
+
+	struct CMwMemberInfo
+	{
+		enum EType
+		{
+		ACTION,
+		BOOL,
+		BOOLARRAY,
+		BOOLBUFFER,
+		BOOLBUFFERCAT,
+		CLASS,
+		CLASSARRAY,
+		CLASSBUFFER,
+		CLASSBUFFERCAT,
+		COLOR,
+		COLORARRAY,
+		COLORBUFFER,
+		COLORBUFFERCAT,
+		ENUM,
+		INT,
+		INTARRAY,
+		INTBUFFER,
+		INTBUFFERCAT,
+		INTRANGE,
+		ISO4,
+		ISO4ARRAY,
+		ISO4BUFFER,
+		ISO4BUFFERCAT,
+		ISO3,
+		ISO3ARRAY,
+		ISO3BUFFER,
+		ISO3BUFFERCAT,
+		NATURAL,
+		NATURALARRAY,
+		NATURALBUFFER,
+		NATURALBUFFERCAT,
+		NATURALRANGE,
+		REAL,
+		REALARRAY,
+		REALBUFFER,
+		REALBUFFERCAT,
+		REALRANGE,
+		STRING,
+		STRINGARRAY,
+		STRINGBUFFER,
+		STRINGBUFFERCAT,
+		STRINGINT,
+		STRINGINTARRAY,
+		STRINGINTBUFFER,
+		STRINGINTBUFFERCAT,
+		VEC2,
+		VEC2ARRAY,
+		VEC2BUFFER,
+		VEC2BUFFERCAT,
+		VEC3,
+		VEC3ARRAY,
+		VEC3BUFFER,
+		VEC3BUFFERCAT,
+		VEC4,
+		VEC4ARRAY,
+		VEC4BUFFER,
+		VEC4BUFFERCAT,
+		QUAT,
+		QUATARRAY,
+		QUATBUFFER,
+		QUATBUFFERCAT,
+		PROC,
+		REFBUFFER,
+
+		MAX
+		};
+
+		// Type of the member
+		EType MemberType;
+
+		// Member ID, unique between classes
+		uint32_t MemberID;
+
+		// I have no idea
+		CMwParam* pParam;
+
+		// Offset of the member in the class instance, -1 for methods and virtual members
+		uint32_t MemberOffset;
+
+		// Member name
+		const char* MemberName;
+
+		// Flags for the member, see (EFlags)
+		uint32_t MemberFlags;
+		// Secondary flags for the member, see (EFlags)
+		uint32_t MemberFlags2;
+	};
+
+	using CMwClassInfo = CMwClassInfoLayout<CMwMemberInfo>;
+	using CMwMemberInfoClass = CMwMemberInfoClassLayout<CMwMemberInfo, CMwClassInfo>;
+	using CMwMemberInfoClassArray = CMwMemberInfoClassArrayLayout<CMwMemberInfo, CMwClassInfo>;
+	using CMwMemberInfoProc = CMwMemberInfoProcLayout<CMwMemberInfo>;
+}
+
+namespace TMS
+{
+	using namespace TMO;
+}
+
+namespace TMSX
+{
+	using namespace TMO;
+}
+
+namespace ESWC
+{
+	using namespace TMO;
+}
+
+namespace TM1
+{
+	struct CFastStringInt
+	{
+		uint32_t Pad;
+		uint32_t Count;
+		char* CStr;
+	};
+
+	struct CFastString
+	{
+		void* Vtable;
+		// Includes the null terminator, so an empty string has a Count of 1
+		uint32_t Count;
+		char* CStr;
+	};
+
+	struct CMwMemberInfo
+	{
+		enum EType
+		{
+		ACTION,
+		BOOL,
+		BOOLARRAY,
+		BOOLBUFFER,
+		BOOLBUFFERCAT,
+		CLASS,
+		CLASSARRAY,
+		CLASSBUFFER,
+		CLASSBUFFERCAT,
+		COLOR,
+		COLORARRAY,
+		COLORBUFFER,
+		COLORBUFFERCAT,
+		ENUM,
+		INT,
+		INTARRAY,
+		INTBUFFER,
+		INTBUFFERCAT,
+		INTRANGE,
+		ISO4,
+		ISO4ARRAY,
+		ISO4BUFFER,
+		ISO4BUFFERCAT,
+		ISO3,
+		ISO3ARRAY,
+		ISO3BUFFER,
+		ISO3BUFFERCAT,
+		NATURAL,
+		NATURALARRAY,
+		NATURALBUFFER,
+		NATURALBUFFERCAT,
+		NATURALRANGE,
+		REAL,
+		REALARRAY,
+		REALBUFFER,
+		REALBUFFERCAT,
+		REALRANGE,
+		STRING,
+		STRINGARRAY,
+		STRINGBUFFER,
+		STRINGBUFFERCAT,
+		VEC2,
+		VEC2ARRAY,
+		VEC2BUFFER,
+		VEC2BUFFERCAT,
+		VEC3,
+		VEC3ARRAY,
+		VEC3BUFFER,
+		VEC3BUFFERCAT,
+		VEC4,
+		VEC4ARRAY,
+		VEC4BUFFER,
+		VEC4BUFFERCAT,
+		QUAT,
+		QUATARRAY,
+		QUATBUFFER,
+		QUATBUFFERCAT,
+		PROC,
+		REFBUFFER,
+
+		MAX
+		};
+
+		// Type of the member
+		EType MemberType;
+
+		// Member ID, unique between classes
+		uint32_t MemberID;
+
+		// I have no idea
+		CMwParam* pParam;
+
+		// Offset of the member in the class instance, -1 for methods and virtual members
+		uint32_t MemberOffset;
+
+		// Member name
+		const char* MemberName;
+
+		// Flags for the member, see (EFlags)
+		uint32_t MemberFlags;
+		// Secondary flags for the member, see (EFlags)
+		uint32_t MemberFlags2;
+	};
+
+	struct CMwClassInfo
+	{
+		// Virtual function table pointer
+		ActionFn* vftable;
+
+		// Class ID
+		uint32_t ClassID;
+
+		// Parent class' info, null if none
+		CMwClassInfo* ParentClassInfo;
+
+		uint32_t unknown0;
+		uint32_t unknown1;
+
+		// Class name
+		char* ClassName;
+
+		// Next class info, usually has nothing to do with this class
+		CMwClassInfo* NextClassInfo;
+		uint32_t unknown2;
+		// Pointer to the class' constructor
+		ActionFn CtorFn;
+
+		// List of member infos
+		CMwMemberInfo** Members;
+		// Number of member infos in the list
+		uint32_t MembersAmount;
+	};
+
+	using CMwMemberInfoClass = CMwMemberInfoClassLayout<CMwMemberInfo, CMwClassInfo>;
+	using CMwMemberInfoClassArray = CMwMemberInfoClassArrayLayout<CMwMemberInfo, CMwClassInfo>;
+	using CMwMemberInfoProc = CMwMemberInfoProcLayout<CMwMemberInfo>;
+}
+
+#define WITH_GAME_TYPES(...) \
+	switch (GetCurrentGame()) \
+	{ \
+	case EGame::Trackmania1: { namespace G = TM1; __VA_ARGS__ } \
+	case EGame::TrackmaniaOriginal: { namespace G = TMO; __VA_ARGS__ } \
+	case EGame::TrackmaniaSunrise: { namespace G = TMS; __VA_ARGS__ } \
+	case EGame::TrackmaniaSunriseExtreme: { namespace G = TMSX; __VA_ARGS__ } \
+	case EGame::TrackmaniaNationsESWC: { namespace G = ESWC; __VA_ARGS__ } \
+	case EGame::TrackmaniaUnited: \
+	case EGame::TrackmaniaChina: \
+	case EGame::Unknown: \
+	default: { namespace G = TMU; __VA_ARGS__ } \
+	}
 
 #endif
 
@@ -1101,7 +1445,7 @@ class CMwStack;
 class CMwNod
 {
 public:
-#ifdef MANIAPLANET
+#ifdef X64
 	virtual ~CMwNod(void) {}
 	virtual void VTablePadding1(void) {}
 	virtual CMwClassInfo* MwGetClassInfo(void) { return nullptr; }
@@ -1141,7 +1485,7 @@ public:
 class CMwStack
 {
 public:
-#ifdef GAMEBOX
+#ifdef X86
 	// Type of an item in the game's stack. The game keeps the types in an array next to the items
 	enum ItemType
 	{
@@ -1192,7 +1536,7 @@ public:
 	ItemType* Types = nullptr;
 	// Index of the item the game reads next, counting down
 	int32_t CurrentPos = 0;
-#elif defined(TMCN)
+#elif defined(X64)
 	enum ItemType
 	{
 		ITEM_MEMBER = 0,
@@ -1237,11 +1581,11 @@ public:
 
 	uint32_t EngineID;
 	char* EngineName;
-#ifdef GAMEBOX
+#ifdef X86
 	uint32_t Padding;
 #endif
 	uint32_t ClassesAmount; // ?? Classes already has this info
-#ifdef TMCN
+#ifdef X64
 	CFastArray<CMwClassInfo*> Classes;
 #else
 	CMwClassInfo** Classes;
@@ -1253,7 +1597,7 @@ class CMwEngineManager
 public:
 	virtual ~CMwEngineManager() {}
 
-#ifdef GAMEBOX
+#ifdef X86
 	uint32_t Padding;
 	uint32_t Padding2;
 #endif
@@ -1305,7 +1649,7 @@ CMwStack::ItemType TypeToStackItemType()
 	{
 		return CMwStack::ITEM_STRING;
 	}
-#ifdef TMCN
+#ifdef X64
 	else if constexpr (std::is_same_v<WantedType, CFastStringInt> or std::is_same_v<WantedType, std::wstring>)
 	{
 		return CMwStack::ITEM_WSTRING;
@@ -1313,7 +1657,7 @@ CMwStack::ItemType TypeToStackItemType()
 #else
 	else if constexpr (std::is_same_v<WantedType, CFastStringInt> or std::is_same_v<WantedType, std::wstring>)
 	{
-		static_assert(false, "wstring is not a valid argument in GAMEBOX.");
+		static_assert(false, "wstring is not a valid argument in X86.");
 	}
 #endif
 	else

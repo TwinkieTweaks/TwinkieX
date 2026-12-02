@@ -1,5 +1,5 @@
 #include "pch.h"
-#ifdef TMCN
+#ifdef X64
 #include <Modules/VehicleExplorerModule/VehicleExplorerModule.h>
 #include <Modules/ModuleAutoExport.h>
 #include <Twinkie/TwinkUi/TwinkUi.h>
@@ -83,7 +83,7 @@ void VehicleExplorer::Render()
 	End();
 }
 
-#ifdef TMCN
+#ifdef X64
 MODULE_EXPORT(VehicleExplorer);
 #endif
 

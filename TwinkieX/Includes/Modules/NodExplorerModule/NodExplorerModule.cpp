@@ -15,14 +15,14 @@ constexpr bool IsMemberClassAdjacent(CMwMemberInfo* Member)
 {
 	std::vector<CMwMemberInfo::EType> ClassTypes = {
 		CMwMemberInfo::CLASS
-#ifdef TMCN
+#ifdef X64
 		,
 		CMwMemberInfo::NODREF,
 		CMwMemberInfo::CLASSNOTPERSISTENT
 #endif
 	};
 
-	return std::find(ClassTypes.begin(), ClassTypes.end(), Member->MemberType) != ClassTypes.end();
+	return std::find(ClassTypes.begin(), ClassTypes.end(), Member->GetType()) != ClassTypes.end();
 }
 
 using namespace ImGui;
@@ -82,7 +82,6 @@ void NodExplorerModule::SetClassInfoPopup(CMwClassInfo* ClassInfo, const std::st
 	HasSetWindowPositionForPopup = false;
 }
 
-#ifndef TM1
 static std::string WideToUtf8(const wchar_t* Str, uint32_t Count)
 {
 	if (!Str || !Count) return "";
@@ -92,16 +91,15 @@ static std::string WideToUtf8(const wchar_t* Str, uint32_t Count)
 	WideCharToMultiByte(CP_UTF8, 0, Str, (int)Count, Utf8.data(), Size, nullptr, nullptr);
 	return Utf8;
 }
-#endif
 
 static std::string ReadGameString(const CFastString& String)
 {
-	if (!String.CStr) return "";
-#ifdef TM1
-	return std::string(String.CStr, strnlen(String.CStr, String.Count));
-#else
-	return std::string(String.CStr, String.Count);
+	const char* CStr = String.GetCStr();
+	if (!CStr) return "";
+#ifdef X86
+	if (IsGame(EGame::Trackmania1)) return std::string(CStr, strnlen(CStr, String.GetLength() + 1));
 #endif
+	return std::string(CStr, String.GetLength());
 }
 
 static void RenderStringValue(const char* Label, std::string Shown)
@@ -142,7 +140,7 @@ namespace
 	ArrayType GetArrayType(CMwMemberInfo::EType Type)
 	{
 		using enum CMwMemberInfo::EType;
-#ifdef TMCN
+#ifdef X64
 		static constexpr CMwMemberInfo::EType Groups[] = {
 			BOOL, CLASS, COLOR, ENUM, INT, ISO4, ISO3, ID, NATURAL, REAL, STRING, STRINGINT, VEC2, VEC3, VEC4, INT2, INT3, NAT2, NAT3, QUAT,
 			CLASSNOTPERSISTENT, AGGREG, NAT8, NAT16, INT8, INT16, NODREF, ENUM8, ENUM16, RGBACOLOR
@@ -152,21 +150,11 @@ namespace
 		if (Type == FASTNODPOOL) return { ArrayKind::NodPool, CLASS };
 #else
 		static constexpr CMwMemberInfo::EType Groups[] = {
-			BOOL, CLASS, COLOR, INT, ISO4, ISO3,
-#ifdef TMU
-			ID,
-#endif
-			NATURAL, REAL, STRING,
-#ifndef TM1
-			STRINGINT,
-#endif
-			VEC2, VEC3, VEC4, QUAT
+			BOOL, CLASS, COLOR, INT, ISO4, ISO3, ID, NATURAL, REAL, STRING, STRINGINT, VEC2, VEC3, VEC4, QUAT
 		};
 		constexpr int GroupSize = 4;
 
-#ifdef TMU
-		if (Type == REFBUFFER) return { ArrayKind::RefBuffer, CLASS };
-#endif
+		if (IsGame(EGame::TrackmaniaUnited) and Type == REFBUFFER) return { ArrayKind::RefBuffer, CLASS };
 #endif
 
 		for (CMwMemberInfo::EType Group : Groups)
@@ -200,7 +188,7 @@ namespace
 		switch (Kind)
 		{
 		case ArrayKind::FastArray:
-#ifdef TMCN
+#ifdef X64
 		case ArrayKind::SArray:
 #endif
 		{
@@ -216,7 +204,7 @@ namespace
 		}
 		case ArrayKind::FastBufferCat:
 		{
-#ifdef TMCN
+#ifdef X64
 			auto FastBuffer = (CFastBufferGen*)(Array + 0x10);
 #else
 			auto FastBuffer = (CFastBufferGen*)(Array + 0xC);
@@ -224,7 +212,7 @@ namespace
 			View = { (uint8_t*)FastBuffer->Ptr, FastBuffer->Size, ElementSize };
 			return true;
 		}
-#ifdef TMCN
+#ifdef X64
 		case ArrayKind::StridedArray:
 		{
 			View = { *(uint8_t**)Array, *(uint32_t*)(Array + 0xC), *(uint32_t*)(Array + 0x8) };
@@ -237,7 +225,7 @@ namespace
 			return true;
 		}
 #endif
-#ifdef TMU
+#ifdef X86
 		case ArrayKind::RefBuffer:
 		{
 			uint8_t* RefBuffer = *(uint8_t**)Array;
@@ -312,7 +300,7 @@ namespace
 		return true;
 	}
 
-#ifdef TMCN
+#ifdef X64
 	template<typename T>
 	bool EditEnum(TwinkTrackmania* Twinkie, CMwNod* Nod, CMwMemberInfo* Member, bool IsNodImpersistent, const std::string& Label)
 	{
@@ -339,13 +327,13 @@ namespace
 
 bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo, const std::string& FancyMemberName, const std::string& NodName, CMwClassInfo* ClassInfo, bool IsNodImpersistent, bool& IgnoreRightClicks)
 {
-	ArrayType Type = GetArrayType(MemberInfo->MemberType);
+	ArrayType Type = GetArrayType(MemberInfo->GetType());
 	if (Type.Kind == ArrayKind::None) return false;
 
 	bool ElementIsNod = Type.Element == CMwMemberInfo::CLASS;
 	bool ElementIsInline = false;
 	bool ElementNeedsClass = false;
-#ifdef TMCN
+#ifdef X64
 	ElementIsNod |= Type.Element == CMwMemberInfo::NODREF;
 	ElementIsInline = Type.Element == CMwMemberInfo::AGGREG;
 	ElementNeedsClass = ElementIsInline or Type.Element == CMwMemberInfo::CLASSNOTPERSISTENT;
@@ -354,7 +342,7 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 	CMwClassInfo* ElementClass = nullptr;
 	if (ElementIsNod or ElementNeedsClass)
 	{
-		CMwClassInfo* Candidate = ((CMwMemberInfoClassArray*)MemberInfo)->ArrayClassInfo;
+		CMwClassInfo* Candidate = ((CMwMemberInfoClassArray*)MemberInfo)->GetArrayClassInfo();
 		if (IsKnownClassInfo(Candidate)) ElementClass = Candidate;
 	}
 
@@ -380,7 +368,7 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 	}
 
 	uint32_t ElementSize = (uint32_t)sizeof(CMwNod*);
-#ifdef TMCN
+#ifdef X64
 	if (ElementIsInline and ElementClass) ElementSize = ElementClass->Size;
 #endif
 
@@ -411,13 +399,11 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 	if (ArrayTreeNodeOpened)
 	{
 		std::string ElementName = MemberInfo->MemberName ? MemberInfo->MemberName : "";
-#ifndef TMU
 		bool HasClassArrayInfo = ElementClass and Type.Kind != ArrayKind::RefBuffer and Type.Kind != ArrayKind::NodPool;
-		if (HasClassArrayInfo and ((CMwMemberInfoClassArray*)MemberInfo)->ElementNameSingular)
+		if (HasClassArrayInfo and ((CMwMemberInfoClassArray*)MemberInfo)->GetElementNameSingular())
 		{
-			ElementName = ((CMwMemberInfoClassArray*)MemberInfo)->ElementNameSingular;
+			ElementName = ((CMwMemberInfoClassArray*)MemberInfo)->GetElementNameSingular();
 		}
-#endif
 
 		for (uint32_t Idx = 0; View.Ptr and Idx < View.Count; Idx++)
 		{
@@ -460,8 +446,8 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 	if (NodMemberInfo) IsNodVirtual = NodMemberInfo->MemberOffset == 0xFFFFFFFFU;
 
 	bool IsNodImpersistent = StaticClassInfo != nullptr;
-#ifdef TMCN
-	if (NodMemberInfo and NodMemberInfo->MemberType == CMwMemberInfo::CLASSNOTPERSISTENT) IsNodImpersistent = true;
+#ifdef X64
+	if (NodMemberInfo and NodMemberInfo->GetType() == CMwMemberInfo::CLASSNOTPERSISTENT) IsNodImpersistent = true;
 #endif
 
 	CMwMemberInfoClass* MemberInfoAsClass = (CMwMemberInfoClass*)NodMemberInfo;
@@ -470,7 +456,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 		BeginDisabled();
 		if (NodMemberInfo)
 		{
-			Text("%s* %s", MemberInfoAsClass->ClassInfo->ClassName, NodName.c_str());
+			Text("%s* %s", MemberInfoAsClass->GetClassInfo()->ClassName, NodName.c_str());
 		}
 		else
 		{
@@ -480,12 +466,12 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 		return;
 	}
 
-	CMwClassInfo* ClassInfo = StaticClassInfo ? StaticClassInfo : IsNodImpersistent ? MemberInfoAsClass->ClassInfo : Nod->MwGetClassInfo();
+	CMwClassInfo* ClassInfo = StaticClassInfo ? StaticClassInfo : IsNodImpersistent ? MemberInfoAsClass->GetClassInfo() : Nod->MwGetClassInfo();
 
 	std::string NodAddressStr = std::format("{:p}", (void*)Nod);
 	std::string ClassTypeName = std::format("{}*{}",
 		ClassInfo->ClassName,
-		MemberInfoAsClass and (MemberInfoAsClass->ClassInfo->ClassID != ClassInfo->ClassID) ? std::string(" \\$999(") + MemberInfoAsClass->ClassInfo->ClassName + "*)\\$z" : std::string("")
+		MemberInfoAsClass and (MemberInfoAsClass->GetClassInfo()->ClassID != ClassInfo->ClassID) ? std::string(" \\$999(") + MemberInfoAsClass->GetClassInfo()->ClassName + "*)\\$z" : std::string("")
 	);
 	std::string TreeNodeLabel = std::format("{}{} {} ({})",
 		IsNodVirtual ? std::string("\\$66fV\\$z ") : std::string(""),
@@ -518,7 +504,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 
 				bool IgnoreRightClicks = false;
 
-				switch (MemberInfo->MemberType)
+				switch (MemberInfo->GetType())
 				{
 				case CMwMemberInfo::PROC:
 				{
@@ -531,7 +517,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 							return ClassIDToInfo.contains(Type.AdditionalInfo) ? std::string(ClassIDToInfo[Type.AdditionalInfo]->ClassName) + "@" : std::format("0x{:x}@", Type.AdditionalInfo);
 						case CMwMemberInfoProc::Type::ENUM:
 							return 
-#ifdef TMCN
+#ifdef X64
 								EnumIDToInfo.contains(Type.AdditionalInfo) ? std::string(EnumIDToInfo[Type.AdditionalInfo]->EnumName) : 
 #endif
 								std::format("enum<0x{:x}", Type.AdditionalInfo);
@@ -598,7 +584,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 
 					break;
 				}
-#ifdef TMCN
+#ifdef X64
 				case CMwMemberInfo::CLASSNOTPERSISTENT:
 				case CMwMemberInfo::NODREF:
 #endif
@@ -621,10 +607,10 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					break;
 				}
 
-#ifdef TMCN
+#ifdef X64
 				case CMwMemberInfo::AGGREG:
 				{
-					CMwClassInfo* AggregClass = ((CMwMemberInfoClass*)MemberInfo)->ClassInfo;
+					CMwClassInfo* AggregClass = ((CMwMemberInfoClass*)MemberInfo)->GetClassInfo();
 					uint8_t* Aggreg = Twinkie->ParamGet<uint8_t>(Nod, MemberInfo, IsNodImpersistent);
 					if (!Aggreg or !IsKnownClassInfo(AggregClass)) goto RerenderMember;
 
@@ -712,7 +698,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 				}
 #endif
 
-#ifdef GAMEBOX
+#ifdef X86
 				case CMwMemberInfo::INTRANGE:
 				{
 					if (!EditMember<int32_t>(Twinkie, Nod, MemberInfo, IsNodImpersistent, FancyMemberName, ImGuiDataType_S32, 1)) goto RerenderMember;
@@ -720,9 +706,15 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 				}
 #endif
 
-#if defined(GAMEBOX) && !defined(TMU)
+#ifdef X86
 				case CMwMemberInfo::REFBUFFER:
 				{
+					if (IsGame(EGame::TrackmaniaUnited))
+					{
+						if (RenderArrayMember(Nod, MemberInfo, FancyMemberName, NodName, ClassInfo, IsNodImpersistent, IgnoreRightClicks)) break;
+						goto RerenderMember;
+					}
+
 					CMwNod* RefBuffer = Twinkie->ParamGet<CMwNod*>(Nod, MemberInfo, IsNodImpersistent);
 
 					PushID((void*)MemberInfo);
@@ -785,10 +777,10 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					break;
 				}
 
-#ifndef TMCN
+#ifdef X86
 				case CMwMemberInfo::REALRANGE:
 #endif
-#ifdef TMU
+#ifdef X86
 					// TODO: oh god
 				case CMwMemberInfo::IDBUFFERCAT:
 #endif
@@ -803,7 +795,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					}
 					break;
 				}
-#ifdef TMCN
+#ifdef X64
 				case CMwMemberInfo::REALRANGE:
 				{
 					CMwMemberInfoRealRange* MemberAsRealRange = (CMwMemberInfoRealRange*)MemberInfo;
@@ -863,7 +855,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 
 				case CMwMemberInfo::NATURAL:
 				case CMwMemberInfo::INT:
-#ifdef GAMEBOX
+#ifdef X86
 				case CMwMemberInfo::ENUM:
 #endif
 				{
@@ -885,17 +877,14 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					break;
 				}
 
-#ifndef TM1
 				case CMwMemberInfo::STRINGINT:
 				{
 					CFastStringInt* String = Twinkie->ParamGet<CFastStringInt>(Nod, MemberInfo, IsNodImpersistent);
 					if (!String) goto RerenderMember;
-					RenderStringValue(FancyMemberName.c_str(), WideToUtf8(String->CStr, String->Count));
+					RenderStringValue(FancyMemberName.c_str(), WideToUtf8(String->GetCStr(), String->GetLength()));
 					break;
 				}
-#endif
 
-#if defined(TMCN) || defined(TMU)
 				case CMwMemberInfo::ID:
 				{
 					uint32_t* Id = Twinkie->ParamGet<uint32_t>(Nod, MemberInfo, IsNodImpersistent);
@@ -909,7 +898,6 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					TextDisabled("%s", Twinkie->GetMwIdName(IdV).c_str());
 					break;
 				}
-#endif
 
 				case CMwMemberInfo::BOOL:
 				{
@@ -927,7 +915,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 				{
 					if (RenderArrayMember(Nod, MemberInfo, FancyMemberName, NodName, ClassInfo, IsNodImpersistent, IgnoreRightClicks)) break;
 				RerenderMember:
-					Text("%s (%s %d)", FancyMemberName.c_str(), g_MemberTypeNames[MemberInfo->MemberType], MemberInfo->MemberType);
+					Text("%s (%s %d)", FancyMemberName.c_str(), g_MemberTypeNames[MemberInfo->GetType()], MemberInfo->GetType());
 					break;
 				}
 				}
@@ -964,7 +952,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 	PopID();
 }
 
-#ifdef TMCN
+#ifdef X64
 static std::wstring Utf8ToWide(const char* Str)
 {
 	int Size = MultiByteToWideChar(CP_UTF8, 0, Str, -1, nullptr, 0);
@@ -1005,7 +993,7 @@ static void RenderProcValue(TwinkTrackmania* Twinkie, CMwStack::ItemType ItemTyp
 	case CMwStack::ITEM_VEC3:
 		InputFloat3(Label, (float*)Storage);
 		break;
-#ifdef TMCN
+#ifdef X64
 	case CMwStack::ITEM_INT2:
 		InputInt2(Label, (int*)Storage);
 		break;
@@ -1032,22 +1020,17 @@ static void RenderProcValue(TwinkTrackmania* Twinkie, CMwStack::ItemType ItemTyp
 		}
 		break;
 	case CMwStack::ITEM_STRING:
-#ifdef TMCN
+#ifdef X64
 	case CMwStack::ITEM_WSTRING:
 #endif
 		if (ReadOnly)
 		{
 			std::string Shown;
-#ifdef TMCN
+#ifdef X64
 			if (ItemType == CMwStack::ITEM_WSTRING) Shown = WideToUtf8(((CFastStringInt*)Storage)->CStr, ((CFastStringInt*)Storage)->Count);
 			else
 #endif
-#ifdef TM1
-			// TM1 counts the null terminator
-			if (((CFastString*)Storage)->CStr) Shown = ((CFastString*)Storage)->CStr;
-#else
-			if (((CFastString*)Storage)->CStr) Shown.assign(((CFastString*)Storage)->CStr, ((CFastString*)Storage)->Count);
-#endif
+			if (((CFastString*)Storage)->GetCStr()) Shown.assign(((CFastString*)Storage)->GetCStr(), ((CFastString*)Storage)->GetLength());
 			EndDisabled();
 			InputText(Label, Shown.data(), Shown.size() + 1, ImGuiInputTextFlags_ReadOnly);
 			BeginDisabled();
@@ -1143,15 +1126,9 @@ void NodExplorerModule::RenderProcCall(CMwNod* Nod, CMwMemberInfoProc* Proc, con
 			{
 				Value.NarrowText = Value.Text;
 				auto String = (CFastString*)Value.Storage;
-				String->CStr = Value.NarrowText.data();
-#ifdef TM1
-				// TM1 counts the null terminator
-				String->Count = (uint32_t)Value.NarrowText.size() + 1;
-#else
-				String->Count = (uint32_t)Value.NarrowText.size();
-#endif
+				String->Set(Value.NarrowText.data(), (uint32_t)Value.NarrowText.size());
 			}
-#ifdef TMCN
+#ifdef X64
 			else if (IsInput and not IsOutput and ItemType == CMwStack::ITEM_WSTRING)
 			{
 				Value.WideText = Utf8ToWide(Value.Text);
@@ -1250,7 +1227,7 @@ void NodExplorerModule::RenderNodInfoMemberInfo()
 		}
 	}
 	{
-		std::string Copyable = g_MemberTypeNames[(size_t)MemberInfo->MemberType];
+		std::string Copyable = g_MemberTypeNames[(size_t)MemberInfo->GetType()];
 		if (Selectable((std::string("Copy: ") + Copyable + "").c_str()))
 		{
 			SetClipboardText(Copyable.c_str());
@@ -1270,18 +1247,18 @@ void NodExplorerModule::RenderNodInfoMemberInfo()
 		Separator();
 
 		CMwClassInfo* MemberNodClassInfo =
-#ifdef TMCN
+#ifdef X64
 			nullptr;
-		if (ChildInfo->MemberInfo->MemberType == CMwMemberInfo::CLASSNOTPERSISTENT)
+		if (ChildInfo->MemberInfo->GetType() == CMwMemberInfo::CLASSNOTPERSISTENT)
 		{
-			MemberNodClassInfo = ((CMwMemberInfoClass*)ChildInfo->MemberInfo)->ClassInfo;
+			MemberNodClassInfo = ((CMwMemberInfoClass*)ChildInfo->MemberInfo)->GetClassInfo();
 		}
 		else
 		{
 			MemberNodClassInfo =
 #endif
 				ChildInfo->MemberNodItself->MwGetClassInfo();
-#ifdef TMCN
+#ifdef X64
 		}
 #endif
 		RenderNodInfoClassInfo(MemberNodClassInfo);

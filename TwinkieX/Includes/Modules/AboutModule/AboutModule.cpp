@@ -21,7 +21,7 @@ void AboutModule::RenderInterface()
 	{
 		Image(TwinkieXBanner.Get(), { 480, 180 });
 
-		Text("TwinkieX for " TWINKIEX_GAMEFULL);
+		Text("TwinkieX for %s", GetGameFullName());
 		Text(TWINKIEX_VERSION);
 
 		Separator();

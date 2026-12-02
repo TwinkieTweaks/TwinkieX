@@ -51,7 +51,7 @@ with    bool CanSubscribeToStandard()
 with    bool GainXP()
 being   function
 declare deleted
-since   v0.2.0
+since   v1.0.0
 !CompatMeta
 */
 
@@ -62,7 +62,7 @@ with    string GetAccountID()
 with    string GetCoreToken()
 being   function
 declare deleted
-since   v0.2.0
+since   v1.0.0
 !CompatMeta
 */
 
@@ -72,6 +72,6 @@ for     Global
 with    void OnProtocolUrl(const string &in path)
 being   callback
 declare deleted
-since   v0.2.0
+since   v1.0.0
 !CompatMeta
 */

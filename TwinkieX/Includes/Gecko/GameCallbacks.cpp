@@ -82,7 +82,6 @@ namespace Gecko
 		}
 	}
 
-#if defined(TMCN) or defined(TMU) or defined(ESWC) or defined(TMO) or defined(TMS) or defined(TMSX) or defined(TM1)
 	static void* s_RunContextCmds[(size_t)RunContext::Count] = {};
 	static bool s_RunContextActive[(size_t)RunContext::Count] = {};
 	static bool s_RunContextWarned[(size_t)RunContext::Count] = {};
@@ -152,9 +151,8 @@ namespace Gecko
 		CMwClassInfo* Info = (*Out)->MwGetClassInfo();
 		if (Info) Manager->InvokeLoadCallbacks(*Out, Info->ClassID);
 	}
-#endif
 
-#ifdef TMCN
+#ifdef X64
 	using CmdCallbackFn = void(*)(void*);
 	using CmdCreateFn = void*(*)(CmdCallbackFn, void*, uint32_t);
 	using CmdMethodFn = void(*)(void*);
@@ -236,7 +234,7 @@ namespace Gecko
 	{
 		return gTwinkie.TrackmaniaMgr.ExeBaseAddr + O_FN_CSYSTEMARCHIVENOD_LOADGBX;
 	}
-#elif defined(TMU) or defined(ESWC) or defined(TMO) or defined(TMS) or defined(TMSX) or defined(TM1)
+#else
 	using CmdCallbackFn = void(__fastcall*)(void*);
 	using FastCallCtorFn = void*(__thiscall*)(void*, void*, CmdCallbackFn);
 	using SetCoreBufferFn = void(__thiscall*)(void*, uint32_t);
@@ -313,7 +311,6 @@ namespace Gecko
 		if (ReadAddr(int32_t, (uintptr_t)Cmd + O_M_CMWNOD_REFCOUNT) == 1) ::operator delete(Cmd);
 	}
 
-#ifdef O_CMDBUFFER_SIM_SIMULATIONSTEP
 	static void* s_SimulationStepCmd = nullptr;
 
 	static void __fastcall SimulationStepCallback(void*)
@@ -361,15 +358,6 @@ namespace Gecko
 		DestroyGameCmd(s_SimulationStepCmd);
 		s_SimulationStepCmd = nullptr;
 	}
-#else
-	static void InstallSimulationStep()
-	{
-	}
-
-	static void UninstallSimulationStep()
-	{
-	}
-#endif
 
 	static uintptr_t FindLoadGbx()
 	{
@@ -377,7 +365,6 @@ namespace Gecko
 	}
 #endif
 
-#if defined(TMCN) or defined(TMU) or defined(ESWC) or defined(TMO) or defined(TMS) or defined(TMSX) or defined(TM1)
 	void InstallGameCallbacks()
 	{
 		size_t Installed = 0;
@@ -451,5 +438,4 @@ namespace Gecko
 	{
 		return Context > RunContext::Main and Context < RunContext::Count and s_RunContextActive[(size_t)Context];
 	}
-#endif
 }

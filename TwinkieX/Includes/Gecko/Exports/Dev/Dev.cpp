@@ -398,7 +398,7 @@ namespace Gecko::Exports::Dev
 	with    void DebugBreak()
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("void Sleep(uint ms)", Dev_Sleep);
@@ -441,7 +441,7 @@ namespace Gecko::Exports::Dev
 	with    string ReadCString(uint64 ptr)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("string Read(uint64 ptr, uint64 size)", Read);
@@ -501,7 +501,7 @@ namespace Gecko::Exports::Dev
 	with    string SafeReadCString(uint64 ptr, uint length)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("string SafeRead(uint64 ptr, uint64 size)", SafeRead);
@@ -556,7 +556,7 @@ namespace Gecko::Exports::Dev
 	with    void WriteCString(uint64 ptr, const string&in str)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("void Write(uint64 ptr, const string&in pattern)", WritePattern);
@@ -607,7 +607,7 @@ namespace Gecko::Exports::Dev
 	with    void SafeWriteCString(uint64 ptr, const string&in str)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("void SafeWrite(uint64 ptr, const string&in pattern)", SafeWritePattern);
@@ -658,7 +658,7 @@ namespace Gecko::Exports::Dev
 	with    string GetOffsetString(const ?&in nod, uint offset)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("int8 GetOffsetInt8(const ?&in nod, uint offset)", GetOffsetT<int8_t>);
@@ -709,7 +709,7 @@ namespace Gecko::Exports::Dev
 	with    void SetOffset(const ?&in nod, uint offset, const string&in str)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	DEV_FN("void SetOffset(const ?&in nod, uint offset, const int8&in v)", SetOffsetT<int8_t>);
@@ -742,7 +742,7 @@ namespace Gecko::Exports::Dev
 	being   behavior
 	of      ForceCast
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	GECKO_EXPORT_BEHAVIOUR(s_Exports, "Dev", "ForceCast<T>", asBEHAVE_TEMPLATE_CALLBACK, "bool f(int&in, bool&out)", asFUNCTION(ForceCastTemplateCallback), asCALL_CDECL);
@@ -758,7 +758,7 @@ namespace Gecko::Exports::Dev
 	being   method
 	of      ForceCast
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	FORCECAST_METHOD("T& Get()", ForceCastGet);

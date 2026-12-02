@@ -279,7 +279,7 @@ namespace Gecko::Exports::Meta
 	with    Plugin@ GetPluginFromSiteID(int siteID)
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	META_FN("Plugin@ ExecutingPlugin()", ExecutingPlugin);
@@ -294,7 +294,7 @@ namespace Gecko::Exports::Meta
 	being   function
 	declare partial
 	reason  True in debug builds, which are the builds that define DEVELOPER
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	META_FN("bool IsDeveloperMode()", IsDeveloperMode);
@@ -322,7 +322,7 @@ namespace Gecko::Exports::Meta
 	being   method
 	of      Plugin
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLUGIN_METHOD("string get_ID() property", Plugin_GetID);
@@ -350,7 +350,7 @@ namespace Gecko::Exports::Meta
 	being   method
 	of      Plugin
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLUGIN_METHOD("int get_SignatureLevel() property", Plugin_GetSignatureLevel);
@@ -363,7 +363,7 @@ namespace Gecko::Exports::Meta
 	of      Plugin
 	declare partial
 	reason  Plugins are only loaded from the user's TwinkieX folder, so this is always UserFolder
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLUGIN_METHOD("Meta::PluginSource get_Source() property", Plugin_GetSource);
@@ -379,7 +379,7 @@ namespace Gecko::Exports::Meta
 	being   method
 	of      Plugin
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLUGIN_METHOD("bool get_Favorite() property", Plugin_GetFavorite);
@@ -395,7 +395,7 @@ namespace Gecko::Exports::Meta
 	with    void SaveSettings()
 	being   function
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	META_FN("void OpenSettings(Plugin@ plugin = null)", OpenSettings);
@@ -446,7 +446,7 @@ namespace Gecko::Exports::Meta
 	being   method
 	of      PluginSetting
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	SETTING_METHOD("string get_Namespace() property", Setting_GetNamespace);
@@ -497,7 +497,7 @@ namespace Gecko::Exports::Meta
 	of      Plugin
 	declare partial
 	reason  TwinkieX doesn't track unstable plugins, so this is always false
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	PLUGIN_METHOD("bool get_Unstable() property", Plugin_GetUnstable);
@@ -511,7 +511,7 @@ namespace Gecko::Exports::Meta
 	being   behavior
 	of      UnloadedPluginInfo
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	UNLOADEDPLUGININFO_BEHAVIOUR(asBEHAVE_CONSTRUCT, "void f()", UnloadedPluginInfo_Construct);
@@ -529,7 +529,7 @@ namespace Gecko::Exports::Meta
 	being   prop
 	of      UnloadedPluginInfo
 	declare full
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	UNLOADEDPLUGININFO_PROP("string Path", asOFFSET(UnloadedPluginInfo, Path));
@@ -544,7 +544,7 @@ namespace Gecko::Exports::Meta
 	being   function
 	declare partial
 	reason  Lists the plugins that were found but failed to load, since TwinkieX loads every plugin it finds
-	since   v0.2.0
+	since   v1.0.0
 	!CompatMeta
 	*/
 	META_FN("UnloadedPluginInfo[]@ UnloadedPlugins()", UnloadedPlugins);
@@ -564,7 +564,7 @@ namespace Gecko::Exports::Meta
 		with    PluginSource
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterEnum("PluginType");
@@ -584,7 +584,7 @@ namespace Gecko::Exports::Meta
 		with    PluginSettingType
 		being   enum
 		declare full
-		since   v0.2.0
+		since   v1.0.0
 		!CompatMeta
 		*/
 		Engine->RegisterEnum("PluginSettingType");

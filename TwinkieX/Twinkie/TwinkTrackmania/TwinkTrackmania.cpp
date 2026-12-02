@@ -12,7 +12,7 @@ TwinkTrackmania::TwinkTrackmania()
 {
 	this->ExeBaseAddr = (uintptr_t)GetModuleHandleA(NULL);
 
-#ifdef TMCN
+#ifdef X64
 	// This is for removing the timelimit entirely.
 	Unprotect(this->ExeBaseAddr + 0x84976c, 8);
 	WriteAddr(uint64_t, this->ExeBaseAddr + 0x84976c, 0x3B'F0'8B'90'90'90'90'90);
@@ -108,7 +108,7 @@ uintptr_t TwinkTrackmania::SigScan(const char* Sig)
 	return SpanBegin ? ScanSpan(SpanBegin, Address) : 0;
 }
 
-#ifdef GAMEBOX
+#ifdef X86
 uintptr_t TwinkTrackmania::ReadSigOperand(std::initializer_list<SigOperand> Sigs)
 {
 	for (const SigOperand& Entry : Sigs)
@@ -150,30 +150,30 @@ bool TwinkTrackmania::IsDirectXDevice(uintptr_t Device)
 
 	// Check if more than 50% of the vtable is d3d9-owned from 0 to Present
 	uint32_t Owned = 0;
-	for (uint32_t Idx = 0; Idx <= O_V_PRESENT; Idx++)
+	for (uint32_t Idx = 0; Idx <= (uint32_t)O_V_PRESENT; Idx++)
 	{
 		if (IsInDirect3D9Module(ReadAddr(uintptr_t, Vtable + Idx * sizeof(uintptr_t)))) Owned++;
 	}
-	return Owned * 2 > O_V_PRESENT + 1;
+	return Owned * 2 > (uint32_t)O_V_PRESENT + 1;
 }
 
 uintptr_t TwinkTrackmania::FindAppGlobal()
 {
 	static const uintptr_t AppGlobal = [this]
 	{
+		if (IsGame(EGame::Trackmania1))
+		{
+			uintptr_t Found = ReadSigOperand({
+				{ "B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 B9 ?? ?? ?? ?? 75", 1 },
+			});
+			return Found ? Found : (uintptr_t)O_APP;
+		}
+
 		uintptr_t Found = ReadSigOperand({
-#ifdef TM1
-			{ "B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 B9 ?? ?? ?? ?? 75", 1 },
-#else
 			{ "C7 06 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? 6A 34 C6 44 24", 8 },
 			{ "89 35 ?? ?? ?? ?? D9 9E ?? ?? ?? ?? 6A 34", 2 },
-#endif
 		});
-#ifdef TM1
-		return Found ? Found : (uintptr_t)O_APP;
-#else
 		return Found ? Found : this->ExeBaseAddr + O_APP;
-#endif
 	}();
 	return AppGlobal;
 }
@@ -181,9 +181,8 @@ uintptr_t TwinkTrackmania::FindAppGlobal()
 
 CMwNod* TwinkTrackmania::GetApp()
 {
-#if defined(TM1)
-	return ReadAddr(CMwNod*, FindAppGlobal() + O_M_CMWNODMAIN_APP);
-#elif defined(GAMEBOX)
+#ifdef X86
+	if (IsGame(EGame::Trackmania1)) return ReadAddr(CMwNod*, FindAppGlobal() + O_M_CMWNODMAIN_APP_TM1);
 	return ReadAddr(CMwNod*, FindAppGlobal());
 #else
 	return ReadAddr(CMwNod*, this->ExeBaseAddr + O_APP);
@@ -192,9 +191,8 @@ CMwNod* TwinkTrackmania::GetApp()
 
 CMwNod* TwinkTrackmania::GetViewport()
 {
-#if defined(TM1)
-	return ReadAddr(CMwNod*, FindAppGlobal() + O_M_CMWNODMAIN_VIEWPORT);
-#elif defined(GAMEBOX)
+#ifdef X86
+	if (IsGame(EGame::Trackmania1)) return ReadAddr(CMwNod*, FindAppGlobal() + O_M_CMWNODMAIN_VIEWPORT_TM1);
 	return GetNodMemberById(GetApp(), O_MEMBERID_CGAMEAPP_VIEWPORT);
 #else
 	return ReadAddr(CMwNod*, (uintptr_t)GetApp() + O_M_CTRACKMANIA_VIEWPORT);
@@ -203,7 +201,7 @@ CMwNod* TwinkTrackmania::GetViewport()
 
 uintptr_t TwinkTrackmania::GetDirectXDevice()
 {
-#ifdef GAMEBOX
+#ifdef X86
 	static const uintptr_t DeviceOffset = ReadSigOperand({
 		{ "75 18 8B ?? ?? ?? 00 00 8B ?? ?? ?? 00 00 ?? ?? B9", 10 },
 	});
@@ -215,12 +213,8 @@ uintptr_t TwinkTrackmania::GetDirectXDevice()
 		if (IsDirectXDevice(Device)) return Device;
 	}
 
-#ifdef TM1
-	if (!Viewport) return 0;
-	uintptr_t Fallback = ReadAddr(uintptr_t, (uintptr_t)Viewport + O_M_CVISIONVIEWPORTDX9_DEVICE);
-#else
-	uintptr_t Fallback = ReadAddr(uintptr_t, this->ExeBaseAddr + O_D3DDEVICE);
-#endif
+	if (IsGame(EGame::Trackmania1) and !Viewport) return 0;
+	uintptr_t Fallback = IsGame(EGame::Trackmania1) ? ReadAddr(uintptr_t, (uintptr_t)Viewport + O_M_CVISIONVIEWPORTDX9_DEVICE_TM1) : ReadAddr(uintptr_t, this->ExeBaseAddr + O_D3DDEVICE);
 	return IsDirectXDevice(Fallback) ? Fallback : 0;
 #else
 	return ReadAddr(uintptr_t, this->ExeBaseAddr + O_D3DDEVICE);
@@ -229,7 +223,7 @@ uintptr_t TwinkTrackmania::GetDirectXDevice()
 
 CMwEngineManager* TwinkTrackmania::GetEngineManager()
 {
-#ifdef GAMEBOX
+#ifdef X86
 	static const uintptr_t EngineManager = [this]
 	{
 		uintptr_t Found = ReadSigOperand({
@@ -243,33 +237,25 @@ CMwEngineManager* TwinkTrackmania::GetEngineManager()
 #endif
 }
 
-#ifdef GAMEBOX
+#ifdef X86
 bool TwinkTrackmania::GetIsIntroOver()
 {
-#ifndef TMU
+	if (IsGame(EGame::TrackmaniaUnited)) return true;
+
 	static const uintptr_t IntroOver = [this]
 	{
-		uintptr_t Found = ReadSigOperand({
-#if defined(TM1)
-			{ "6A 03 E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 01 00 00 00 5E C3", 9 },
-#elif defined(ESWC)
-			{ "A0 ?? ?? ?? ?? A8 01 89 5C 24 1C 75 2A 8A D0 80 CA 01 68", 1 },
-#elif defined(TMSX)
-			{ "8B E9 33 F6 89 35 ?? ?? ?? ?? 8B 45 00 FF 90", 6 },
-#elif defined(TMO)
-			{ "D9 5C 88 FC 72 ?? A0 ?? ?? ?? ?? A8 02 75", 7 },
-#endif
-		});
+		uintptr_t Found = 0;
+		if (IsGame(EGame::Trackmania1)) Found = ReadSigOperand({ { "6A 03 E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 01 00 00 00 5E C3", 9 } });
+		else if (IsGame(EGame::TrackmaniaNationsESWC)) Found = ReadSigOperand({ { "A0 ?? ?? ?? ?? A8 01 89 5C 24 1C 75 2A 8A D0 80 CA 01 68", 1 } });
+		else if (IsGame(EGame::TrackmaniaSunriseExtreme)) Found = ReadSigOperand({ { "8B E9 33 F6 89 35 ?? ?? ?? ?? 8B 45 00 FF 90", 6 } });
+		else if (IsGame(EGame::TrackmaniaOriginal)) Found = ReadSigOperand({ { "D9 5C 88 FC 72 ?? A0 ?? ?? ?? ?? A8 02 75", 7 } });
 		return Found ? Found : this->ExeBaseAddr + O_ISINTROOVER;
 	}();
 	return ReadAddr(bool, IntroOver);
-#else
-	return true;
-#endif
 }
 #endif
 
-#ifdef MANIAPLANET
+#ifdef X64
 uintptr_t TwinkTrackmania::GetDirectXSwapChain()
 {
 	return ReadAddr(uintptr_t, (uintptr_t)this->GetViewport() + O_M_CDX11VIEWPORT_D3DSWAPCHAIN);
@@ -280,7 +266,7 @@ uintptr_t TwinkTrackmania::GetDirectXSwapChain()
 
 void TwinkTrackmania::PushToStack(CMwStack* Stack, CMwMemberInfo* MemberInfo)
 {
-#ifdef GAMEBOX
+#ifdef X86
 	if (Stack->Size == Stack->Capacity)
 	{
 		uint32_t Capacity = Stack->Capacity ? Stack->Capacity * 2 : 2;
@@ -343,7 +329,7 @@ CMwStack::ItemType TwinkTrackmania::GetProcParamItemType(const CMwMemberInfoProc
 		case CMwMemberInfo::VEC2:      return CMwStack::ITEM_VEC2;
 		case CMwMemberInfo::VEC3:      return CMwStack::ITEM_VEC3;
 		case CMwMemberInfo::STRING:    return CMwStack::ITEM_STRING;
-#ifdef TMCN
+#ifdef X64
 		case CMwMemberInfo::INT2:      return CMwStack::ITEM_INT2;
 		case CMwMemberInfo::INT3:      return CMwStack::ITEM_INT3;
 		case CMwMemberInfo::NAT3:      return CMwStack::ITEM_UINT3;
@@ -356,10 +342,10 @@ CMwStack::ItemType TwinkTrackmania::GetProcParamItemType(const CMwMemberInfoProc
 	return CMwStack::ITEM_MEMBER;
 }
 
-#ifdef TMCN
+#ifdef X64
 uint32_t TwinkTrackmania::CallProc(CMwNod* Nod, CMwMemberInfo* ProcMember, const std::vector<CMwStack::Item>& Args)
 {
-	if (!Nod || !ProcMember || ProcMember->MemberType != CMwMemberInfo::PROC) return UINT_MAX;
+	if (!Nod || !ProcMember || ProcMember->GetType() != CMwMemberInfo::PROC) return UINT_MAX;
 
 	auto Proc = (CMwMemberInfoProc*)ProcMember;
 	CMwMemberInfoProc::ProcFn Method = Proc->MethodItself ? Proc->MethodItself : Proc->MethodAlt;
@@ -391,11 +377,12 @@ uint32_t TwinkTrackmania::CallProc(CMwNod* Nod, CMwMemberInfo* ProcMember, const
 #else
 uint32_t TwinkTrackmania::CallProc(CMwNod* Nod, CMwMemberInfo* ProcMember, const std::vector<CMwStack::Item>& Args)
 {
-	if (!Nod || !ProcMember || ProcMember->MemberType != CMwMemberInfo::PROC) return UINT_MAX;
+	if (!Nod || !ProcMember || ProcMember->GetType() != CMwMemberInfo::PROC) return UINT_MAX;
 
 	auto Proc = (CMwMemberInfoProc*)ProcMember;
 	bool IsVirtual = Proc->GetFlags() & CMwMemberInfo::VIRTUAL_SET;
-	if (!IsVirtual and !Proc->Method) return UINT_MAX;
+	CMwMemberInfoProc::ProcFn Method = Proc->GetMethod();
+	if (!IsVirtual and !Method) return UINT_MAX;
 
 	CMwStack Stack;
 	Stack.Size = (uint32_t)Args.size() + 1;
@@ -421,14 +408,14 @@ uint32_t TwinkTrackmania::CallProc(CMwNod* Nod, CMwMemberInfo* ProcMember, const
 	}
 
 	Stack.CurrentPos = (int32_t)Stack.Size - 2;
-	Proc->Method(Nod, &Stack);
+	Method(Nod, &Stack);
 	return 0;
 }
 #endif
 
 __declspec(noinline) EGame TwinkTrackmania::GetGame()
 {
-	return TWINKIEX_GAMEENUM;
+	return GetCurrentGame();
 }
 
 // END Getters
@@ -436,7 +423,7 @@ __declspec(noinline) EGame TwinkTrackmania::GetGame()
 bool TwinkTrackmania::IsNamedMwId(uint32_t Id)
 {
 	uint32_t Top = Id & 0xC0000000;
-#ifdef TMCN
+#ifdef X64
 	return Top == 0x40000000;
 #else
 	return Top == 0x40000000 or Top == 0x80000000;
@@ -445,7 +432,7 @@ bool TwinkTrackmania::IsNamedMwId(uint32_t Id)
 
 const char* TwinkTrackmania::LookupMwIdName(uint32_t Id)
 {
-#ifdef TMCN
+#ifdef X64
 	static MwIdNameTable Table = [this]
 	{
 		MwIdNameTable Found{};
@@ -475,21 +462,24 @@ const char* TwinkTrackmania::LookupMwIdName(uint32_t Id)
 	const char* Pool = *Table.Pool;
 	if (Offset == 0xFFFFFFFF or !Pool or Offset >= *Table.PoolSize) return nullptr;
 	return Pool + Offset;
-#elif defined(TM1)
-	static auto TablePtr = [this]() -> MwIdNameTable* const*
-	{
-		auto Lookup = (const uint8_t*)SigScan("8B 01 8B C8 81 E1 00 00 00 C0 81 F9 00 00 00 40 74 03 33 C0 C3 25 FF FF FF 3F 8D 14 40 A1");
-		return Lookup ? *(MwIdNameTable* const**)(Lookup + 0x1E) : nullptr;
-	}();
-
-	if (!TablePtr or !*TablePtr or !IsNamedMwId(Id)) return nullptr;
-
-	const MwIdNameTable* Table = *TablePtr;
-	uint32_t Index = Id & 0x3FFFFFFF;
-	if (!Table->Names or Index >= Table->Count) return nullptr;
-	return Table->Names[Index].CStr;
 #else
-	static_assert(offsetof(MwIdNameTable, ChunkCount) == 0x18C);
+	if (IsGame(EGame::Trackmania1))
+	{
+		static auto TablePtrTM1 = [this]() -> MwIdNameTableTM1* const*
+		{
+			auto Lookup = (const uint8_t*)SigScan("8B 01 8B C8 81 E1 00 00 00 C0 81 F9 00 00 00 40 74 03 33 C0 C3 25 FF FF FF 3F 8D 14 40 A1");
+			return Lookup ? *(MwIdNameTableTM1* const**)(Lookup + 0x1E) : nullptr;
+		}();
+
+		if (!TablePtrTM1 or !*TablePtrTM1 or !IsNamedMwId(Id)) return nullptr;
+
+		const MwIdNameTableTM1* TableTM1 = *TablePtrTM1;
+		uint32_t IndexTM1 = Id & 0x3FFFFFFF;
+		if (!TableTM1->Names or IndexTM1 >= TableTM1->Count) return nullptr;
+		return TableTM1->Names[IndexTM1].CStr;
+	}
+
+	static_assert(offsetof(MwIdNameTable, Chunks) == 0xC);
 
 	static auto TablePtr = [this]() -> MwIdNameTable* const*
 	{
@@ -510,9 +500,11 @@ const char* TwinkTrackmania::LookupMwIdName(uint32_t Id)
 	uint32_t Index = Id & 0x3FFFFFFF;
 	uint32_t ChunkIdx = Index >> 16;
 	uint32_t Slot = Index & 0xFFFF;
-	if (ChunkIdx >= O_MWID_MAXCHUNKS or ChunkIdx >= Table->ChunkCount) return nullptr;
+	const MwIdNameChunk* Chunks = Table->Chunks;
+	uint32_t ChunkCount = ReadAddr(uint32_t, (uintptr_t)(Chunks + O_MWID_MAXCHUNKS));
+	if (ChunkIdx >= (uint32_t)O_MWID_MAXCHUNKS or ChunkIdx >= ChunkCount) return nullptr;
 
-	const MwIdNameChunk& Chunk = Table->Chunks[ChunkIdx];
+	const MwIdNameChunk& Chunk = Chunks[ChunkIdx];
 	if (!Chunk.Offsets or Slot >= Chunk.Count) return nullptr;
 
 	uint32_t Offset = Chunk.Offsets[Slot];
@@ -532,7 +524,7 @@ std::string TwinkTrackmania::GetMwIdName(uint32_t Id)
 	switch (Id & 0xC0000000)
 	{
 	case 0x00000000:
-#ifdef TMCN
+#ifdef X64
 		return std::format("#{}", Id);
 #else
 		return std::format("Id{}", Id);
@@ -552,7 +544,7 @@ bool TwinkTrackmania::IsMwIdValid(uint32_t Id)
 
 void TwinkTrackmania::SetMwIdName(uint32_t& Id, const std::string& Name)
 {
-#ifdef TMCN
+#ifdef X64
 	using SetNameFn = void (*)(uint32_t*, const MwIdNameView*);
 	static auto Set = (SetNameFn)SigScan("48 89 5C 24 08 57 48 83 EC 30 0F 28 02 48 8B D9 48 8D 4C 24 20 66 0F 7F 44 24 20 48 8B FA E8 ?? ?? ?? ?? 85 C0 74 ?? C7 03 FF FF FF FF");
 	if (!Set) return;

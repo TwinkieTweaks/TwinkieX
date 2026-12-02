@@ -13,24 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - config: TMCN
+          - config: Release
             platform: x64
             aka: x64
-          - config: ESWC
+            installers: TMCN
+          - config: Release
             platform: x86
             aka: Win32
-          - config: TMU
-            platform: x86
-            aka: Win32
-          - config: TMO
-            platform: x86
-            aka: Win32
-          - config: TMSX
-            platform: x86
-            aka: Win32
-          - config: TM1
-            platform: x86
-            aka: Win32
+            installers: ESWC TMU TMO TMSX TM1
   
     steps:
     - name: Checkout code
@@ -91,12 +81,16 @@ jobs:
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force -Path "${{ github.workspace }}/NSIS/Scripts/Output"
-        makensis "${{ github.workspace }}/NSIS/Scripts/Installer${{ matrix.config }}.nsi"
+        foreach ($Game in "${{ matrix.installers }}".Split(' '))
+        {
+          makensis "${{ github.workspace }}/NSIS/Scripts/Installer$Game.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4
       with:
-        name: Installer-${{ matrix.config }}-${{ matrix.platform }}
+        name: Installer-${{ matrix.platform }}
         path: ${{ github.workspace }}/NSIS/Scripts/Output/*
           
 
