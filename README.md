@@ -37,10 +37,7 @@ A work-in-progress cross-game fork of Twinkie for TM1.0, TMS, TMSX, TMO, TMNESWC
 - You <3
 
 ## Contribute
-You are welcome to contribute to this project.
-
-## Notes
-1. **TMS** is still **not supported**.
+You are welcome to contribute to this project. 
 
 ## Screenshots
 ![](Media/Screenshots/TMCN.png)
