@@ -237,6 +237,76 @@ CMwEngineManager* TwinkTrackmania::GetEngineManager()
 #endif
 }
 
+bool TwinkTrackmania::IsReadable(uintptr_t Address, size_t Size)
+{
+	if (Address < 0x10000 or Address + Size < Address) return false;
+	MEMORY_BASIC_INFORMATION Info{};
+	if (!VirtualQuery((LPCVOID)Address, &Info, sizeof(Info))) return false;
+	if (Info.State != MEM_COMMIT or (Info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) or Info.Protect == 0) return false;
+	return Address + Size <= (uintptr_t)Info.BaseAddress + Info.RegionSize;
+}
+
+static bool IsInExeImage(uintptr_t Address)
+{
+	static const auto Range = []
+	{
+		auto Base = (uintptr_t)GetModuleHandleW(nullptr);
+		auto Dos = (const IMAGE_DOS_HEADER*)Base;
+		auto Nt = (const IMAGE_NT_HEADERS*)(Base + (uintptr_t)Dos->e_lfanew);
+		return std::pair<uintptr_t, uintptr_t>{ Base, Base + Nt->OptionalHeader.SizeOfImage };
+	}();
+	return Address >= Range.first and Address < Range.second;
+}
+
+bool TwinkTrackmania::IsNodKindOf(CMwNod* Nod, std::string_view ClassName)
+{
+	if (!IsReadable((uintptr_t)Nod, sizeof(void*))) return false;
+	uintptr_t Vtable = ReadAddr(uintptr_t, Nod);
+	if (!IsInExeImage(Vtable) or !IsReadable(Vtable, 8 * sizeof(uintptr_t))) return false;
+	for (size_t Slot = 0; Slot < 3; Slot++)
+	{
+		if (!IsInExeImage(ReadAddr(uintptr_t, Vtable + Slot * sizeof(uintptr_t)))) return false;
+	}
+	for (CMwClassInfo* Class = Nod->MwGetClassInfo(); Class; Class = Class->ParentClassInfo)
+	{
+		if (Class->GetName() == ClassName) return true;
+	}
+	return false;
+}
+
+CMwNod* TwinkTrackmania::GetCmdBufferCore()
+{
+#ifdef X86
+	static const uintptr_t CoreGlobal = [this]
+	{
+		uintptr_t SetCoreBuffer = SigScan(O_SIG_CMWCMD_SETCOREBUFFER);
+		return SetCoreBuffer ? (uintptr_t)ReadAddr(uint32_t, SetCoreBuffer + O_SIGOFF_CMWCMD_SETCOREBUFFER_CORE) : 0;
+	}();
+	CMwNod* Core = CoreGlobal ? ReadAddr(CMwNod*, CoreGlobal) : nullptr;
+#else
+	CMwNod* Core = (CMwNod*)(this->ExeBaseAddr + O_CMWCMDBUFFERCORE);
+#endif
+	return IsNodKindOf(Core, "CMwCmdBufferCore") ? Core : nullptr;
+}
+
+CMwNod* TwinkTrackmania::GetSystemConfig()
+{
+#ifdef X86
+	static const uintptr_t ConfigGlobal = [this]
+	{
+		return ReadSigOperand({
+			{ "8B 15 ?? ?? ?? ?? 3B D3 B8 80 02 00 00 B9 E0 01 00 00", 2 },
+			{ "C7 06 ?? ?? ?? ?? 33 FF 39 35 ?? ?? ?? ?? C7 44 24 ?? ?? 00 00 00 75 06 89 3D", 10 },
+			{ "C7 06 ?? ?? ?? ?? 39 35 ?? ?? ?? ?? C7 44 24 ?? ?? 00 00 00 75 0A C7 05", 8 },
+		});
+	}();
+	CMwNod* Config = ConfigGlobal ? ReadAddr(CMwNod*, ConfigGlobal) : nullptr;
+#else
+	CMwNod* Config = ReadAddr(CMwNod*, this->ExeBaseAddr + O_SYSTEMCONFIG);
+#endif
+	return IsNodKindOf(Config, "CSystemConfig") ? Config : nullptr;
+}
+
 #ifdef X86
 bool TwinkTrackmania::GetIsIntroOver()
 {

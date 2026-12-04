@@ -1000,6 +1000,7 @@ struct CMwMemberInfoProc : CMwMemberInfo
 
 	// Null for virtual PROCs (VIRTUAL_SET), which are called through CMwNod::VirtualParam_Set instead
 	ProcFn GetMethod() const;
+	ProcFn* GetMethodSlot();
 
 	std::vector<Param> GetParams() const;
 

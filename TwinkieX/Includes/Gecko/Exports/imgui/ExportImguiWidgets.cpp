@@ -6,6 +6,8 @@
 #include <Twinkie/TwinkUi/TwinkUi.h>
 #include <Modules/NodExplorerModule/NodExplorerModule.h>
 #include <Twinkie/TwinkNotifications/TwinkNotifications.h>
+#include <Twinkie/Twinkie.h>
+#include <Gecko/Exports/Trackmania/Trackmania.h>
 #include <limits>
 
 namespace Gecko::Exports::ImGui
@@ -794,12 +796,17 @@ namespace Gecko::Exports::ImGui
 	for     UI
 	with    string CurrentActionMap()
 	being   function
-	declare partial
-	reason  TwinkieX doesn't read the game's action maps, so this is always empty
+	declare full
 	since   v1.0.0
 	!CompatMeta
 	*/
-	static std::string CurrentActionMapAs() { return {}; }
+	static std::string CurrentActionMapAs()
+	{
+		TwinkTrackmania& Tm = gTwinkie.TrackmaniaMgr;
+		CMwNod* App = Tm.GetApp();
+		CMwNod* Port = App ? Tm.ParamGet<CMwNod*>(App, "InputPort") : nullptr;
+		return Port ? Trackmania::ToUtf8(Trackmania::ReadNodText(Port, "CurrentActionMap")) : std::string();
+	}
 	WIDGET_EXPORT("string CurrentActionMap()", CurrentActionMapAs);
 
 	/*

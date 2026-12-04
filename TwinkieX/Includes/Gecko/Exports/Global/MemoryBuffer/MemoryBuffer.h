@@ -41,6 +41,7 @@ public:
 
 	void Resize(uint64_t size);
 	uint64_t GetSize() const;
+	const uint8_t* GetData() const { return Data; }
 	uint64_t GetPosition() const;
 	void Seek(uint64_t pos, SeekingDirection dir = SeekingDirection::FromStart);
 	bool AtEnd() const;

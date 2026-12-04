@@ -143,6 +143,11 @@ public:
 	// Gets the game type.
 	TWINKIEX_API __declspec(noinline) EGame GetGame();
 
+	TWINKIEX_API __declspec(noinline) CMwNod* GetCmdBufferCore();
+	TWINKIEX_API __declspec(noinline) CMwNod* GetSystemConfig();
+	TWINKIEX_API static bool IsReadable(uintptr_t Address, size_t Size);
+	TWINKIEX_API static bool IsNodKindOf(CMwNod* Nod, std::string_view ClassName);
+
 #ifdef X64
 	// Gets the game's DirectX swap chain, only for TMCN/D3D11
 	TWINKIEX_API __declspec(noinline) uintptr_t GetDirectXSwapChain();

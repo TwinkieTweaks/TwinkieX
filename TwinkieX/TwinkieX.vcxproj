@@ -392,6 +392,8 @@
     <ClInclude Include="Includes\TMText\TMText.h" />
     <ClInclude Include="Includes\Trackmania\TMTypes.h" />
     <ClInclude Include="Includes\Twinkie\TwinkDiscordRP\TwinkDiscordRP.h" />
+    <ClInclude Include="Includes\Gecko\Exports\Extras\ExportExtras.h" />
+    <ClInclude Include="Includes\Gecko\Exports\Json\ExportJson.h" />
     <ClInclude Include="Includes\Twinkie\TwinkNotifications\TwinkNotifications.h" />
     <ClInclude Include="Includes\Twinkie\TwinkFilePicker\TwinkFilePicker.h" />
     <ClInclude Include="Includes\Twinkie\TwinkFilePicker\TwinkFilePickerExports.h" />
@@ -490,6 +492,9 @@
     <ClCompile Include="Includes\Gecko\Exports\Math\Math.cpp" />
     <ClCompile Include="Includes\Gecko\Exports\Icons\Icons.cpp" />
     <ClCompile Include="Includes\Gecko\Exports\imgui\ExportImguiEnums.cpp" />
+    <ClCompile Include="Includes/Gecko/Exports/Dev/ProcIntercept.cpp" />
+    <ClCompile Include="Includes\Gecko\Exports\Extras\ExportExtras.cpp" />
+    <ClCompile Include="Includes\Gecko\Exports\Json\ExportJson.cpp" />
     <ClCompile Include="Includes\Gecko\Exports\imgui\ExportImguiWidgets.cpp" />
     <ClCompile Include="Includes\Gecko\Exports\Global\MemoryBuffer\MemoryBuffer.cpp" />
     <ClCompile Include="Includes\Gecko\Exports\imgui\ExportImgui.cpp" />

@@ -326,6 +326,94 @@ namespace Gecko::Exports::Dev
 		if (Nod and !Gecko::Exports::Trackmania::AssignGameString((CFastString*)(Nod + Offset), Value)) Throw("Couldn't set the string");
 	}
 
+	static bool IsNodHandle(asIScriptEngine* Engine, int TypeId)
+	{
+		asITypeInfo* Type = (TypeId & asTYPEID_OBJHANDLE) ? Engine->GetTypeInfoById(TypeId) : nullptr;
+		return Type and ClassNameToInfo.contains(Type->GetName());
+	}
+
+	static size_t PlainValueSize(asIScriptEngine* Engine, int TypeId)
+	{
+		if (!(TypeId & asTYPEID_MASK_OBJECT)) return (size_t)Engine->GetSizeOfPrimitiveType(TypeId);
+		asITypeInfo* Type = Engine->GetTypeInfoById(TypeId);
+		if (Type and (Type->GetFlags() & asOBJ_VALUE) and (Type->GetFlags() & asOBJ_POD)) return Type->GetSize();
+		return 0;
+	}
+
+	static bool IsStringType(asIScriptEngine* Engine, int TypeId)
+	{
+		asITypeInfo* Type = (TypeId & asTYPEID_MASK_OBJECT) and !(TypeId & asTYPEID_OBJHANDLE) ? Engine->GetTypeInfoById(TypeId) : nullptr;
+		return Type and std::string_view(Type->GetName()) == "string";
+	}
+
+	static void GetTemplate(asIScriptGeneric* Gen)
+	{
+		uint8_t* Nod = NodFrom(Gen->GetArgAddress(0), Gen->GetArgTypeId(0));
+		if (!Nod) return;
+
+		asIScriptEngine* Engine = Gen->GetEngine();
+		uint8_t* Field = Nod + Gen->GetArgDWord(1);
+		int TypeId = Gen->GetFunction()->GetSubTypeId(0);
+
+		if (IsNodHandle(Engine, TypeId))
+		{
+			Gen->SetReturnObject(*(void**)Field);
+		}
+		else if (IsStringType(Engine, TypeId))
+		{
+			new (Gen->GetAddressOfReturnLocation()) std::string(Gecko::Exports::Trackmania::ReadGameString(*(const CFastString*)Field));
+		}
+		else if (size_t Size = PlainValueSize(Engine, TypeId))
+		{
+			memcpy(Gen->GetAddressOfReturnLocation(), Field, Size);
+		}
+		else
+		{
+			Throw(std::format("Dev::Get can't read a {}", Engine->GetTypeDeclaration(TypeId)));
+		}
+	}
+
+	static void SetTemplate(asIScriptGeneric* Gen)
+	{
+		uint8_t* Nod = NodFrom(Gen->GetArgAddress(0), Gen->GetArgTypeId(0));
+		if (!Nod) return;
+
+		asIScriptEngine* Engine = Gen->GetEngine();
+		uint8_t* Field = Nod + Gen->GetArgDWord(1);
+		int TypeId = Gen->GetFunction()->GetSubTypeId(0);
+		void* Value = Gen->GetArgAddress(2);
+
+		if (IsNodHandle(Engine, TypeId))
+		{
+			*(void**)Field = *(void**)Value;
+		}
+		else if (IsStringType(Engine, TypeId))
+		{
+			if (!Gecko::Exports::Trackmania::AssignGameString((CFastString*)Field, *(const std::string*)Value)) Throw("Couldn't set the string");
+		}
+		else if (size_t Size = PlainValueSize(Engine, TypeId))
+		{
+			memcpy(Field, Value, Size);
+		}
+		else
+		{
+			Throw(std::format("Dev::Set can't write a {}", Engine->GetTypeDeclaration(TypeId)));
+		}
+	}
+
+	/*
+	!CompatMeta
+	for     Dev
+	with    T Get<T>(const ?&in nod, uint offset)
+	with    void Set<T>(const ?&in nod, uint offset, const T&in v)
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	GECKO_EXPORT_FN_EX(s_Exports, "Dev", "T Get<T>(const ?&in nod, uint offset)", asFUNCTION(GetTemplate), asCALL_GENERIC);
+	GECKO_EXPORT_FN_EX(s_Exports, "Dev", "void Set<T>(const ?&in nod, uint offset, const T&in v)", asFUNCTION(SetTemplate), asCALL_GENERIC);
+
 	static bool ForceCastTemplateCallback(asITypeInfo* Type, bool& DontGarbageCollect)
 	{
 		asITypeInfo* SubType = Type->GetSubType();
@@ -772,5 +860,6 @@ namespace Gecko::Exports::Dev
 		Engine->SetDefaultNamespace("");
 
 		RegisterAll(Engine, s_Exports);
+		RegisterProcIntercepts(Engine);
 	}
 }

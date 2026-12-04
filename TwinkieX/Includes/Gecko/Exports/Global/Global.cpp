@@ -1,9 +1,13 @@
 
 #include "pch.h"
 #include "Global.h"
+#include <Twinkie/Twinkie.h>
 #include <Gecko/Exports/GeckoAutoExport.h>
 #include "MemoryBuffer/MemoryBuffer.h"
 #include <angelscript/sdk/add_on/scripthelper/scripthelper.h>
+#include <angelscript/sdk/add_on/scriptdictionary/scriptdictionary.h>
+#include <Gecko/Exports/Json/ExportJson.h>
+#include <shellapi.h>
 
 namespace Gecko::Exports::Global
 {
@@ -104,6 +108,86 @@ namespace Gecko::Exports::Global
 		LoggertAngelscript.error((char8_t*)std::format("[{}] {}", (char*)Gecko::TheScriptManager->GetActiveScript()->Id.c_str(), (char*)Str.c_str()).c_str());
 	}
 	GLOBAL_EXPORT("void error(const string &in)", error);
+
+	/*
+	!CompatMeta
+	for     Global
+	with    string GetLocalLogin()
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static std::string GetLocalLogin()
+	{
+		return {};
+	}
+	GLOBAL_EXPORT("string GetLocalLogin()", GetLocalLogin);
+
+	static std::wstring Wide(const std::string& Utf8)
+	{
+		return std::filesystem::path((const char8_t*)Utf8.c_str()).wstring();
+	}
+
+	/*
+	!CompatMeta
+	for     Global
+	with    void OpenBrowserURL(const string&in url)
+	with    void OpenExplorerPath(const string&in path)
+	with    void PrintActiveContextStack(bool error = false)
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static void OpenBrowserURL(const std::string& Url)
+	{
+		if (not Url.starts_with("http://") and not Url.starts_with("https://"))
+		{
+			if (auto Ctx = asGetActiveContext()) Ctx->SetException("OpenBrowserURL only opens http:// and https:// URLs");
+			return;
+		}
+		ShellExecuteW(nullptr, L"open", Wide(Url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	}
+	GLOBAL_EXPORT("void OpenBrowserURL(const string&in url)", OpenBrowserURL);
+
+	static void OpenExplorerPath(const std::string& Path)
+	{
+		std::filesystem::path Target((const char8_t*)Path.c_str());
+		std::error_code Error;
+		std::wstring Arguments;
+		if (std::filesystem::is_directory(Target, Error)) Arguments = L"\"" + Target.wstring() + L"\"";
+		else if (std::filesystem::exists(Target, Error)) Arguments = L"/select,\"" + Target.wstring() + L"\"";
+		else
+		{
+			if (auto Ctx = asGetActiveContext()) Ctx->SetException(("There is nothing at " + Path).c_str());
+			return;
+		}
+		ShellExecuteW(nullptr, L"open", L"explorer.exe", Arguments.c_str(), nullptr, SW_SHOWNORMAL);
+	}
+	GLOBAL_EXPORT("void OpenExplorerPath(const string&in path)", OpenExplorerPath);
+
+	static void PrintActiveContextStack(bool Error)
+	{
+		asIScriptContext* Ctx = asGetActiveContext();
+		if (not Ctx) return;
+
+		std::string Stack = "Call stack:";
+		for (asUINT Level = 0; Level < Ctx->GetCallstackSize(); Level++)
+		{
+			asIScriptFunction* Function = Ctx->GetFunction(Level);
+			const char* Section = nullptr;
+			int Line = Ctx->GetLineNumber(Level, nullptr, &Section);
+			Stack += std::format("\n  {} ({}:{})", Function ? Function->GetDeclaration(true, true) : "?", Section ? Section : "?", Line);
+		}
+
+		const char* Id = TheScriptManager->GetActiveScript() ? (const char*)TheScriptManager->GetActiveScript()->Id.c_str() : "?";
+		std::u8string Message = (const char8_t*)std::format("[{}] {}", Id, Stack).c_str();
+		if (Error) LoggertAngelscript.error(Message.c_str());
+		else LoggertAngelscript.print(Message.c_str());
+	}
+	GLOBAL_EXPORT("void PrintActiveContextStack(bool error = false)", PrintActiveContextStack);
+
 
 	/*
 	!CompatMeta
@@ -877,7 +961,180 @@ namespace Gecko::Exports::Global
 		!CompatMeta
 		*/
 		RegisterStdString(Engine);
+		/*
+		!CompatMeta
+		for     Global
+		with    T[]@ array(int&in)
+		with    T[]@ array(int&in, uint length)
+		with    T[]@ array(int&in, uint length, const T&in value)
+		with    void $beh5()
+		with    void $beh6()
+		with    int $beh9()
+		with    void $beh10()
+		with    bool $beh11()
+		with    void $beh12(int&in)
+		with    void $beh13(int&in)
+		with    bool $beh8(int&in, bool&out)
+		with    T[]@ $list(int&in type, int&in list) { repeat T }
+		being   behavior
+		of      array
+		declare full
+		since   v0.1.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    T& opIndex(uint index)
+		with    const T& opIndex(uint index) const
+		with    uint opForBegin() const
+		with    bool opForEnd(uint) const
+		with    uint opForNext(uint) const
+		with    const T& opForValue0(uint index) const
+		with    uint opForValue1(uint index) const
+		with    T[]& opAssign(const T[]&in)
+		with    void InsertAt(uint index, const T&in value)
+		with    void InsertAt(uint index, const T[]&inout arr)
+		with    void InsertLast(const T&in value)
+		with    void RemoveAt(uint index)
+		with    void RemoveLast()
+		with    void RemoveRange(uint start, uint count)
+		with    void Reserve(uint length)
+		with    void Resize(uint length)
+		with    void SortAsc()
+		with    void SortAsc(uint startAt, uint count)
+		with    void SortDesc()
+		with    void SortDesc(uint startAt, uint count)
+		with    void Reverse()
+		with    int Find(const T&in value) const
+		with    int Find(uint startAt, const T&in value) const
+		with    int FindByRef(const T&in value) const
+		with    int FindByRef(uint startAt, const T&in value) const
+		with    bool opEquals(const T[]&in) const
+		with    bool IsEmpty() const
+		with    void Sort(T[]::less&in, uint startAt = 0, uint count = uint(-1))
+		with    uint get_Length() const
+		being   method
+		of      array
+		declare full
+		since   v0.1.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    void set_Length(uint)
+		with    void SortNonConst(T[]::less_nonconst&in, uint startAt = 0, uint count = uint(-1))
+		being   method
+		of      array
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    ~dictionaryValue()
+		with    void $beh12(int&in)
+		with    void $beh13(int&in)
+		with    dictionaryValue()
+		being   behavior
+		of      dictionaryValue
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    dictionaryValue& opAssign(const dictionaryValue&in)
+		with    dictionaryValue& opHndlAssign(const ?&in)
+		with    dictionaryValue& opHndlAssign(const dictionaryValue&in)
+		with    dictionaryValue& opAssign(const ?&in)
+		with    dictionaryValue& opAssign(double)
+		with    dictionaryValue& opAssign(int64)
+		with    void opCast(?&out)
+		with    void opConv(?&out)
+		with    int64 opConv()
+		with    double opConv()
+		being   method
+		of      dictionaryValue
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    dictionary@ dictionary()
+		with    void $beh5()
+		with    void $beh6()
+		with    int $beh9()
+		with    void $beh10()
+		with    bool $beh11()
+		with    void $beh12(int&in)
+		with    void $beh13(int&in)
+		with    dictionary@ $list(int&in) { repeat { string, ? } }
+		being   behavior
+		of      dictionary
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    dictionary& opAssign(const dictionary&in)
+		with    void Set(const string&in, const ?&in)
+		with    bool Get(const string&in, ?&out) const
+		with    void Set(const string&in, const int64&in)
+		with    bool Get(const string&in, int64&out) const
+		with    void Set(const string&in, const double&in)
+		with    bool Get(const string&in, double&out) const
+		with    bool Exists(const string&in) const
+		with    bool IsEmpty() const
+		with    uint GetSize() const
+		with    bool Delete(const string&in)
+		with    void DeleteAll()
+		with    string[]@ GetKeys() const
+		with    dictionaryValue& opIndex(const string&in)
+		with    const dictionaryValue& opIndex(const string&in) const
+		with    dictionaryIter@ opForBegin() const
+		with    bool opForEnd(dictionaryIter@) const
+		with    dictionaryIter@ opForNext(dictionaryIter@) const
+		with    const dictionaryValue& opForValue0(dictionaryIter@) const
+		with    const string& opForValue1(dictionaryIter@) const
+		being   method
+		of      dictionary
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    void $beh5()
+		with    void $beh6()
+		being   behavior
+		of      dictionaryIter
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    bool less_nonconst(T&in a, T&in b)
+		being   funcdef
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		Json::RegisterTypes(Engine);
 		RegisterScriptArray(Engine, true);
+		Json::RegisterArrayToJson(Engine);
+		RegisterScriptDictionary(Engine);
+		Json::RegisterDictionaryToJson(Engine);
 		RegisterCoroutines(Engine);
 
 		/*

@@ -166,6 +166,11 @@ CMwMemberInfoProc::ProcFn CMwMemberInfoProc::GetMethod() const
 	WITH_GAME_TYPES(return ((const G::CMwMemberInfoProc*)this)->Method;)
 }
 
+CMwMemberInfoProc::ProcFn* CMwMemberInfoProc::GetMethodSlot()
+{
+	WITH_GAME_TYPES(return &((G::CMwMemberInfoProc*)this)->Method;)
+}
+
 uint32_t CMwMemberInfoProc::GetFlags() const
 {
 	if (IsGame(EGame::TrackmaniaUnited)) return MemberFlags;

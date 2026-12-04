@@ -2,6 +2,7 @@
 #include "Icons.h"
 #include <format>
 #include <span>
+#include <angelscript/sdk/add_on/scriptdictionary/scriptdictionary.h>
 
 namespace Gecko::Exports::Icons
 {
@@ -1047,11 +1048,37 @@ namespace Gecko::Exports::Icons
 		Engine->SetDefaultNamespace("");
 	}
 
+	/*
+	!CompatMeta
+	for     Icons
+	with    dictionary@ GetAll()
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static CScriptDictionary* GetAll()
+	{
+		asIScriptEngine* Engine = asGetActiveContext()->GetEngine();
+		CScriptDictionary* Result = CScriptDictionary::Create(Engine);
+		int StringTypeId = Engine->GetTypeIdByDecl("string");
+		for (const auto& Ic : Icons)
+		{
+			std::string Glyph = ToUtf8(Ic.Codepoint);
+			Result->Set(Ic.Name, &Glyph, StringTypeId);
+		}
+		return Result;
+	}
+
 	void Registrar(asIScriptEngine* Engine)
 	{
 		// The script properties point into these, so they're made once and never change, and every engine shares them
 		static const std::vector<std::string> IconStrings = MakeStrings(Icons);
 		static const std::vector<std::string> KenneyStrings = MakeStrings(KenneyIcons);
+
+		Engine->SetDefaultNamespace("Icons");
+		Engine->RegisterGlobalFunction("dictionary@ GetAll()", asFUNCTION(GetAll), asCALL_CDECL);
+		Engine->SetDefaultNamespace("");
 
 		RegisterList(Engine, "Icons", Icons, IconStrings);
 		RegisterList(Engine, "Icons::Kenney", KenneyIcons, KenneyStrings);

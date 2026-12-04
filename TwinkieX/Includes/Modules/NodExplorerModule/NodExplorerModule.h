@@ -99,8 +99,22 @@ class NodExplorerModule : public IModule
 	// PROC call inputs and results, per nod and PROC
 	std::unordered_map<std::pair<CMwNod*, CMwMemberInfo*>, ProcCallState, ProcCallKeyHash> ProcCalls;
 
+	struct ExploredNod
+	{
+		std::string Name;
+		CMwNod* Nod = nullptr;
+		CMwClassInfo* ClassInfo = nullptr;
+		int Id = 0;
+		bool Select = true;
+	};
+
+	std::vector<ExploredNod> Explored;
+	int NextExploredId = 0;
+
 public:
 	std::function<void(CMwNod*, CMwMemberInfo*)> MemberCallback;
+
+	void Explore(const std::string& TabName, CMwNod* Nod, CMwClassInfo* ClassInfo);
 
 	NodExplorerModule(TwinkTrackmania& Twinkie, ILoggert& Loggert) : IModule{ Twinkie, Loggert, "NodExplorerModule", "Nod Explorer" } {};
 

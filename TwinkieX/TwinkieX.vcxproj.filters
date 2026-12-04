@@ -171,6 +171,12 @@
     <ClInclude Include="Includes\Twinkie\TwinkDiscordRP\TwinkDiscordRP.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Includes\Gecko\Exports\Extras\ExportExtras.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Includes\Gecko\Exports\Json\ExportJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Includes\Twinkie\TwinkNotifications\TwinkNotifications.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -876,6 +882,15 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Includes\Gecko\Exports\imgui\ExportImplot.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Includes/Gecko/Exports/Dev/ProcIntercept.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Includes\Gecko\Exports\Extras\ExportExtras.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Includes\Gecko\Exports\Json\ExportJson.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Includes\Gecko\Exports\imgui\ExportImguiWidgets.cpp">

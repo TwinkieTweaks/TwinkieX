@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "HttpReq.h"
+#include <angelscript/sdk/add_on/scriptdictionary/scriptdictionary.h>
 #pragma warning(disable : 4505 6262)
 
 static std::u8string FromStr(const std::string& that)
@@ -137,7 +138,8 @@ bool MakeRawHttpRequest(
     HttpDownUpInfo& DownUpInfo,
     const std::u8string& ContentType,
     const std::u8string& SaveToFilePath,
-    bool Redirect
+    bool Redirect,
+    int* StatusOut
 )
 {
     {
@@ -269,6 +271,10 @@ bool MakeRawHttpRequest(
     GetHeadersWinHttp(Request, ReqHeadersInOut, Err, HttpHeadersFrom::Request);
     GetHeadersWinHttp(Request, ResponseHeadersOut, Err, HttpHeadersFrom::Response);
 
+    DWORD StatusCode = 0;
+    DWORD StatusSize = sizeof(StatusCode);
+    if (StatusOut and WinHttpQueryHeaders(Request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &StatusCode, &StatusSize, WINHTTP_NO_HEADER_INDEX)) *StatusOut = (int)StatusCode;
+
     if (ResponseHeadersOut.contains(u8"content-length"))
     {
         DownUpInfo.BytesToBeDownloaded = std::stoull(FromStr(ResponseHeadersOut[u8"content-length"]));
@@ -297,7 +303,7 @@ bool MakeRawHttpRequest(
         {
             try
             {
-                File.write((const char*)(DataOut.data() + AlreadyWritten), DataOut.size());
+                File.write((const char*)(DataOut.data() + AlreadyWritten), (std::streamsize)DataRead);
             }
             catch (...)
             {
@@ -334,7 +340,8 @@ DWORD WINAPI HttpThread(LPVOID lpParameter)
         Req->DownUpInfo,
         Req->ContentType,
         Req->SaveToFilePath,
-        Req->Redirect
+        Req->Redirect,
+        &Req->StatusCode
     );
 
     Req->Done = true;
@@ -417,4 +424,5 @@ HttpRequest::~HttpRequest()
     {
         this->Cancel();
     }
+    if (this->Headers) this->Headers->Release();
 }

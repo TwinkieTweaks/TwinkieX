@@ -92,6 +92,17 @@ namespace Gecko::Exports::Trackmania
 
 			Script->SetReturnAddress(Array->Get(Idx, ElemSize));
 		}
+		/*
+		!CompatMeta
+		for     Global
+		with    T& opIndex(uint index)
+		with    const T& opIndex(uint index) const
+		being   method
+		of      MwFastArray
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
 		FASTARRAY_METHOD("T& opIndex(uint index)", asFUNCTION(CFastArray_opIndex), asCALL_GENERIC);
 		FASTARRAY_METHOD("const T& opIndex(uint index) const", asFUNCTION(CFastArray_opIndex), asCALL_GENERIC);
 
@@ -337,6 +348,29 @@ namespace Gecko::Exports::Trackmania
 #else
 	GECKO_EXPORT_FN_EX(s_Exports, "", "CGameApp@ GetApp()", asFUNCTION(GetApp), asCALL_STDCALL);
 #endif
+
+	/*
+	!CompatMeta
+	for     Global
+	with    CMwCmdBufferCore@ GetCmdBufferCore()
+	with    CSystemConfig@ GetSystemConfig()
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static CMwNod* __stdcall GetCmdBufferCore()
+	{
+		return gTwinkie.TrackmaniaMgr.GetCmdBufferCore();
+	}
+	GECKO_EXPORT_FN_EX(s_Exports, "", "CMwCmdBufferCore@ GetCmdBufferCore()", asFUNCTION(GetCmdBufferCore), asCALL_STDCALL);
+
+	static CMwNod* __stdcall GetSystemConfig()
+	{
+		return gTwinkie.TrackmaniaMgr.GetSystemConfig();
+	}
+	GECKO_EXPORT_FN_EX(s_Exports, "", "CSystemConfig@ GetSystemConfig()", asFUNCTION(GetSystemConfig), asCALL_STDCALL);
+
 	void Caster(asIScriptGeneric* Script)
 	{
 		CMwNod* FromNod = (CMwNod*)Script->GetObject();
@@ -717,6 +751,58 @@ namespace Gecko::Exports::Trackmania
 		}
 	}
 
+	namespace ConstStrings
+	{
+		static void StringFromConst(asIScriptGeneric* Gen)
+		{
+			new (Gen->GetObject()) std::string(GameStrings::Read(*(const CFastString*)Gen->GetArgAddress(0)));
+		}
+
+		static void StringFromConstInt(asIScriptGeneric* Gen)
+		{
+			std::wstring Wide = GameStrings::Read(*(const CFastStringInt*)Gen->GetArgAddress(0));
+			int Size = WideCharToMultiByte(CP_UTF8, 0, Wide.data(), (int)Wide.size(), nullptr, 0, nullptr, nullptr);
+			std::string Narrow((size_t)(Size > 0 ? Size : 0), '\0');
+			if (Size > 0) WideCharToMultiByte(CP_UTF8, 0, Wide.data(), (int)Wide.size(), Narrow.data(), Size, nullptr, nullptr);
+			new (Gen->GetObject()) std::string(std::move(Narrow));
+		}
+
+		static void WStringFromConstInt(asIScriptGeneric* Gen)
+		{
+			new (Gen->GetObject()) std::wstring(GameStrings::Read(*(const CFastStringInt*)Gen->GetArgAddress(0)));
+		}
+
+		/*
+		!CompatMeta
+		for     Global
+		with    string(const SConstString&in)
+		with    string(const SConstStringInt&in)
+		being   behavior
+		of      string
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		/*
+		!CompatMeta
+		for     Global
+		with    wstring(const SConstStringInt&in)
+		being   behavior
+		of      wstring
+		declare full
+		since   v1.0.0
+		!CompatMeta
+		*/
+		static void Register(asIScriptEngine* Engine)
+		{
+			Engine->RegisterObjectType("SConstString", sizeof(CFastString), asOBJ_VALUE | asOBJ_POD | asOBJ_APP_CLASS);
+			Engine->RegisterObjectType("SConstStringInt", sizeof(CFastStringInt), asOBJ_VALUE | asOBJ_POD | asOBJ_APP_CLASS);
+			Engine->RegisterObjectBehaviour("string", asBEHAVE_CONSTRUCT, "void f(const SConstString&in)", asFUNCTION(StringFromConst), asCALL_GENERIC);
+			Engine->RegisterObjectBehaviour("string", asBEHAVE_CONSTRUCT, "void f(const SConstStringInt&in)", asFUNCTION(StringFromConstInt), asCALL_GENERIC);
+			Engine->RegisterObjectBehaviour("wstring", asBEHAVE_CONSTRUCT, "void f(const SConstStringInt&in)", asFUNCTION(WStringFromConstInt), asCALL_GENERIC);
+		}
+	}
+
 	std::string ReadGameString(const CFastString& Str)
 	{
 		return GameStrings::Read(Str);
@@ -725,6 +811,64 @@ namespace Gecko::Exports::Trackmania
 	bool AssignGameString(CFastString* Str, const std::string& Value)
 	{
 		return GameStrings::Assign(Str, Value);
+	}
+
+	std::wstring ReadGameWString(const CFastStringInt& Str)
+	{
+		return GameStrings::Read(Str);
+	}
+
+	bool AssignGameWString(CFastStringInt* Str, const std::wstring& Value)
+	{
+		return GameStrings::Assign(Str, Value);
+	}
+
+	std::wstring FromUtf8(const std::string& Str)
+	{
+		if (Str.empty()) return {};
+		int Size = MultiByteToWideChar(CP_UTF8, 0, Str.data(), (int)Str.size(), nullptr, 0);
+		std::wstring Wide((size_t)(Size > 0 ? Size : 0), L'\0');
+		if (Size > 0) MultiByteToWideChar(CP_UTF8, 0, Str.data(), (int)Str.size(), Wide.data(), Size);
+		return Wide;
+	}
+
+	std::string ToUtf8(const std::wstring& Str)
+	{
+		if (Str.empty()) return {};
+		int Size = WideCharToMultiByte(CP_UTF8, 0, Str.data(), (int)Str.size(), nullptr, 0, nullptr, nullptr);
+		std::string Out((size_t)(Size > 0 ? Size : 0), '\0');
+		if (Size > 0) WideCharToMultiByte(CP_UTF8, 0, Str.data(), (int)Str.size(), Out.data(), Size, nullptr, nullptr);
+		return Out;
+	}
+
+	CMwMemberInfo* FindNodMember(CMwNod* Nod, std::string_view Name)
+	{
+		if (!TwinkTrackmania::IsNodKindOf(Nod, "CMwNod")) return nullptr;
+		for (CMwClassInfo* Class = Nod->MwGetClassInfo(); Class; Class = Class->ParentClassInfo)
+		{
+			for (CMwMemberInfo* Member : *Class)
+			{
+				if (Member and Member->MemberName and Name == Member->MemberName) return Member;
+			}
+		}
+		return nullptr;
+	}
+
+	std::wstring ReadNodText(CMwNod* Nod, std::string_view MemberName)
+	{
+		CMwMemberInfo* Member = FindNodMember(Nod, MemberName);
+		if (!Member) return {};
+
+		auto Storage = (const void*)gTwinkie.TrackmaniaMgr.ParamGet<uintptr_t>(Nod, Member);
+		if (!Storage) return {};
+
+		switch (Member->GetType())
+		{
+		case CMwMemberInfo::STRINGINT: return GameStrings::Read(*(const CFastStringInt*)Storage);
+		case CMwMemberInfo::STRING: return FromUtf8(GameStrings::Read(*(const CFastString*)Storage));
+		case CMwMemberInfo::ID: return FromUtf8(gTwinkie.TrackmaniaMgr.GetMwIdName(*(const uint32_t*)Storage));
+		default: return {};
+		}
 	}
 
 	namespace MwIds
@@ -1516,6 +1660,8 @@ namespace Gecko::Exports::Trackmania
 	{
 		BaseTypes::RegistrarBaseTypes(Engine);
 		MwIds::Register(Engine);
+
+		ConstStrings::Register(Engine);
 
 		AllowStringSubtypes = true;
 		GameStrings::RegisterArrays<CFastString>(Engine);

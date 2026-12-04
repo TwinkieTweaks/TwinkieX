@@ -112,7 +112,7 @@ namespace Gecko::Exports::Global
 		asIScriptFunction* Real = Func->GetDelegateFunction() ? Func->GetDelegateFunction() : Func;
 		if (asIScriptModule* Module = Real->GetModule())
 		{
-			for (auto& Candidate : TheScriptManager->Scripts)
+			for (auto& Candidate : TheScriptManager->AllScripts())
 			{
 				if (Candidate.Name == (const char8_t*)Module->GetName()) return &Candidate;
 			}

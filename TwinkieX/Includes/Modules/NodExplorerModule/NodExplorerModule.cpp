@@ -1321,6 +1321,21 @@ void NodExplorerModule::RenderInterface()
 		EndTabItem();
 	}
 
+	for (size_t Idx = 0; Idx < Explored.size();)
+	{
+		ExploredNod& Item = Explored[Idx];
+		bool Open = true;
+		std::string Label = std::format("{}##Explored{}", Item.Name, Item.Id);
+		if (BeginTabItem(Label.c_str(), &Open, Item.Select ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None))
+		{
+			RenderNod(Item.Nod, Item.Name, nullptr, Item.ClassInfo);
+			EndTabItem();
+		}
+		Item.Select = false;
+		if (Open) Idx++;
+		else Explored.erase(Explored.begin() + (std::ptrdiff_t)Idx);
+	}
+
 	EndTabBar();
 
 	End();
@@ -1395,6 +1410,12 @@ ContinueAfterRender:
 		HasSetWindowPositionForPopup = false;
 	}
 	return;
+}
+
+void NodExplorerModule::Explore(const std::string& TabName, CMwNod* Nod, CMwClassInfo* ClassInfo)
+{
+	Explored.push_back({ TabName, Nod, ClassInfo, NextExploredId++, true });
+	Visible = true;
 }
 
 MODULE_EXPORT(NodExplorerModule);

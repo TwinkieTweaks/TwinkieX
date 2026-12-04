@@ -44,10 +44,12 @@ bool MakeRawHttpRequest(
     HttpDownUpInfo& DownUpInfo,
     const std::u8string& ContentType = u8"",
     const std::u8string& SaveToFilePath = u8"",
-    bool Redirect = true
+    bool Redirect = true,
+    int* StatusOut = nullptr
 );
 
 class HttpRequestAwaitable;
+class CScriptDictionary;
 
 // A non-blocking HTTP/HTTPS request. For a blocking method, use MakeRawHttpRequest.
 class HttpRequest
@@ -78,6 +80,8 @@ public:
     std::u8string LastErr;
     std::u8string ContentType;
     bool Redirect = true;
+    int StatusCode = 0;
+    CScriptDictionary* Headers = nullptr;
 
     HttpRequest(std::u8string Url) : Url(Url) {}
     HttpRequest() {}

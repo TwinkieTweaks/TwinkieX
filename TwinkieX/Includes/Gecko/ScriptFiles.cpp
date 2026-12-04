@@ -13,7 +13,7 @@ namespace Gecko
 		const char* ModuleName = Function ? Function->GetModuleName() : nullptr;
 		if (not ModuleName or not TheScriptManager) return nullptr;
 
-		for (auto& Script : TheScriptManager->Scripts)
+		for (auto& Script : TheScriptManager->AllScripts())
 		{
 			if (Script.Name == (const char8_t*)ModuleName) return &Script;
 		}

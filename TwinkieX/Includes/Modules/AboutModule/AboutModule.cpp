@@ -6,7 +6,6 @@
 AboutModule::AboutModule(TwinkTrackmania& Twinkie, ILoggert& Loggert) : IModule{ Twinkie, Loggert, "AboutModule", "About" }
 {
 	Loader.Load(IDB_PNG1, L"PNG");
-	TwinkieXBanner.From(Loader.Data.data(), Loader.Data.size());
 }
 
 AboutModule::~AboutModule() {}
@@ -17,12 +16,18 @@ void AboutModule::RenderInterface()
 
 	if (not AboutWindowVisible) return;
 
+	if (not BannerLoaded)
+	{
+		BannerLoaded = true;
+		TwinkieXBanner.From(Loader.Data.data(), Loader.Data.size());
+	}
+
 	if (Begin("About", &AboutWindowVisible, ImGuiWindowFlags_AlwaysAutoResize | TwinkUiState::DefaultWindowFlags()))
 	{
 		Image(TwinkieXBanner.Get(), { 480, 180 });
 
 		Text("TwinkieX for %s", GetGameFullName());
-		Text(TWINKIEX_VERSION);
+		Text("%s (built against %s)", TWINKIEX_VERSION, OPENPLANET_VERSION);
 
 		Separator();
 

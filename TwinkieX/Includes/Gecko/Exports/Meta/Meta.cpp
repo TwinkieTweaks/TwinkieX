@@ -4,6 +4,10 @@
 #include <Gecko/ScriptFiles.h>
 #include <Gecko/Exports/Math/Math.h>
 #include <Gecko/Exports/Global/Global.h>
+#include <Gecko/GameCallbacks.h>
+#include <Version.h>
+#include <Utils/Offsets.h>
+#include <shellapi.h>
 
 namespace Gecko::Exports::Meta
 {
@@ -66,7 +70,7 @@ namespace Gecko::Exports::Meta
 	static void SetPluginEnabled(Script* Self, bool Enabled)
 	{
 		if (!TheScriptManager) return;
-		TheScriptManager->SetEnabled((size_t)(Self - TheScriptManager->Scripts.data()), Enabled);
+		TheScriptManager->SetEnabled(TheScriptManager->IndexOf(Self), Enabled);
 	}
 
 	static std::string Plugin_GetID(Script* Self) { return ToStr(Self->Id); }
@@ -217,7 +221,7 @@ namespace Gecko::Exports::Meta
 		CScriptArray* Array = CScriptArray::Create(s_Engine->GetTypeInfoByDecl("array<Meta::Plugin@>"));
 		if (!TheScriptManager) return Array;
 
-		for (Script& Plugin : TheScriptManager->Scripts)
+		for (Script& Plugin : TheScriptManager->AllScripts())
 		{
 			if (!IsLoaded(Plugin)) continue;
 			Script* Handle = &Plugin;
@@ -231,7 +235,7 @@ namespace Gecko::Exports::Meta
 		CScriptArray* Array = CScriptArray::Create(s_Engine->GetTypeInfoByDecl("array<Meta::UnloadedPluginInfo>"));
 		if (!TheScriptManager) return Array;
 
-		for (Script& Plugin : TheScriptManager->Scripts)
+		for (Script& Plugin : TheScriptManager->AllScripts())
 		{
 			if (IsLoaded(Plugin)) continue;
 			UnloadedPluginInfo Info{ ToStr(Plugin.ScriptPath.u8string()), ToStr(Plugin.Id), PluginSource::UserFolder, TypeOf(Plugin) };
@@ -249,7 +253,7 @@ namespace Gecko::Exports::Meta
 	static Script* GetPluginFromSiteID(int32_t SiteId)
 	{
 		if (!TheScriptManager or SiteId == 0) return nullptr;
-		for (Script& Plugin : TheScriptManager->Scripts)
+		for (Script& Plugin : TheScriptManager->AllScripts())
 		{
 			if (IsLoaded(Plugin) and Plugin.Manifest.SiteId == SiteId) return &Plugin;
 		}
@@ -544,11 +548,189 @@ namespace Gecko::Exports::Meta
 	*/
 	META_FN("UnloadedPluginInfo[]@ UnloadedPlugins()", UnloadedPlugins);
 
+	/*
+	!CompatMeta
+	for     Meta
+	with    string OpenplanetVersion()
+	with    string OpenplanetVersionDate()
+	with    string OpenplanetVersionGitCommit()
+	with    string OpenplanetVersionGitBranch()
+	with    string OpenplanetBuildInfo()
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static std::string OpenplanetVersion() { return OPENPLANET_VERSION; }
+	META_FN("string OpenplanetVersion()", OpenplanetVersion);
+
+	static std::string OpenplanetVersionDate() { return OPENPLANET_VERSION_DATE; }
+	META_FN("string OpenplanetVersionDate()", OpenplanetVersionDate);
+
+	static std::string OpenplanetVersionGitCommit() { return OPENPLANET_VERSION_GIT_COMMIT; }
+	META_FN("string OpenplanetVersionGitCommit()", OpenplanetVersionGitCommit);
+
+	static std::string OpenplanetVersionGitBranch() { return OPENPLANET_VERSION_GIT_BRANCH; }
+	META_FN("string OpenplanetVersionGitBranch()", OpenplanetVersionGitBranch);
+
+	static std::string OpenplanetBuildInfo() { return OPENPLANET_BUILD_INFO; }
+	META_FN("string OpenplanetBuildInfo()", OpenplanetBuildInfo);
+
+	/*
+	!CompatMeta
+	for     Meta
+	with    bool IsSchoolModeWhitelisted()
+	with    string UrlProtocol()
+	with    string FromUrlProtocol(const string&in path)
+	with    string FromPluginUrlProtocol(const string&in path = "")
+	with    void Terminate()
+	with    void ReloadPlugin(Plugin@ plugin)
+	with    Plugin@ LoadPlugin(const string&in path, PluginSource source, PluginType type)
+	with    void ResetOverlayStyle()
+	being   function
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static bool IsSchoolModeWhitelisted() { return false; }
+	META_FN("bool IsSchoolModeWhitelisted()", IsSchoolModeWhitelisted);
+
+	static std::string UrlProtocol()
+	{
+#ifdef X64
+		return "trackmania";
+#else
+		return IsGame(EGame::TrackmaniaUnited) ? "tmtp" : "";
+#endif
+	}
+	META_FN("string UrlProtocol()", UrlProtocol);
+
+	static std::string FromUrlProtocol(const std::string& Path)
+	{
+		std::string Protocol = UrlProtocol();
+		return Protocol.empty() ? std::string() : Protocol + "://" + Path;
+	}
+	META_FN("string FromUrlProtocol(const string&in path)", FromUrlProtocol);
+
+	static std::string FromPluginUrlProtocol(const std::string& Path)
+	{
+		Script* Plugin = Gecko::CallingScript();
+		std::string Id = Plugin ? ToStr(Plugin->Id) : std::string();
+		return FromUrlProtocol(Path.empty() ? Id : Id + "/" + Path);
+	}
+	META_FN("string FromPluginUrlProtocol(const string&in path = \"\")", FromPluginUrlProtocol);
+
+	static void Terminate()
+	{
+		Gecko::SaveSettingsOnExit("Meta::Terminate was called");
+		TerminateProcess(GetCurrentProcess(), 0);
+	}
+	META_FN("void Terminate()", Terminate);
+
+	static void ReloadPlugin(Script* Plugin)
+	{
+		if (not Plugin or not TheScriptManager)
+		{
+			if (auto Ctx = asGetActiveContext()) Ctx->SetException("Can't reload a null plugin");
+			return;
+		}
+		TheScriptManager->PendingReloads.push_back(Plugin->Id);
+	}
+	META_FN("void ReloadPlugin(Plugin@ plugin)", ReloadPlugin);
+
+	static void ResetOverlayStyle()
+	{
+		if (not ::ImGui::GetCurrentContext()) return;
+		::ImGui::GetStyle() = ImGuiStyle();
+		::ImGui::StyleColorsDark();
+	}
+	META_FN("void ResetOverlayStyle()", ResetOverlayStyle);
+
+	/*
+	!CompatMeta
+	for     Meta
+	with    void UnloadPlugin(Plugin@ plugin)
+	being   function
+	declare partial
+	reason  The plugin is disabled and listed in UnloadedPlugins, but its code stays in memory until the game restarts
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static Script* LoadPlugin(const std::string& Path, PluginSource, PluginType Type)
+	{
+		if (not TheScriptManager or Type == PluginType::Legacy) return nullptr;
+		return TheScriptManager->LoadPlugin(std::filesystem::path(std::u8string((const char8_t*)Path.data(), Path.size())));
+	}
+	META_FN("Plugin@ LoadPlugin(const string&in path, PluginSource source, PluginType type)", LoadPlugin);
+
+	static void UnloadPlugin(Script* Plugin)
+	{
+		if (not Plugin or not TheScriptManager)
+		{
+			if (auto Ctx = asGetActiveContext()) Ctx->SetException("Can't unload a null plugin");
+			return;
+		}
+		TheScriptManager->PendingUnloads.push_back(Plugin->Id);
+	}
+	META_FN("void UnloadPlugin(Plugin@ plugin)", UnloadPlugin);
+
+	enum class TextEditorType : int { None = 0, NotepadPlusPlus = 1, SublimeText = 2, VSCode = 3, VSCodium = 4, Vim = 5, Neovim = 6, Helix = 7 };
+
+	/*
+	!CompatMeta
+	for     Meta
+	with    TextEditorType
+	being   enum
+	declare full
+	since   v1.0.0
+	!CompatMeta
+	*/
+
+	/*
+	!CompatMeta
+	for     Meta
+	with    TextEditorType GetPreferredTextEditor()
+	with    void OpenTextEditor(const string&in path, int line = 0)
+	being   function
+	declare partial
+	reason  TwinkieX has no text editor setting, so files open in the program Windows uses for editing them and the line is ignored
+	since   v1.0.0
+	!CompatMeta
+	*/
+	static int GetPreferredTextEditor() { return (int)TextEditorType::None; }
+	META_FN("TextEditorType GetPreferredTextEditor()", GetPreferredTextEditor);
+
+	static void OpenTextEditor(const std::string& Path, int)
+	{
+		std::filesystem::path File((const char8_t*)Path.c_str());
+		std::error_code Error;
+		if (not std::filesystem::is_regular_file(File, Error))
+		{
+			if (auto Ctx = asGetActiveContext()) Ctx->SetException(("There is no file at " + Path).c_str());
+			return;
+		}
+		if ((INT_PTR)ShellExecuteW(nullptr, L"edit", File.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32)
+		{
+			ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + File.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+		}
+	}
+	META_FN("void OpenTextEditor(const string&in path, int line = 0)", OpenTextEditor);
+
 	void Registrar(asIScriptEngine* Engine)
 	{
 		s_Engine = Engine;
 
 		Engine->SetDefaultNamespace("Meta");
+
+		Engine->RegisterEnum("TextEditorType");
+		Engine->RegisterEnumValue("TextEditorType", "None", (int)TextEditorType::None);
+		Engine->RegisterEnumValue("TextEditorType", "NotepadPlusPlus", (int)TextEditorType::NotepadPlusPlus);
+		Engine->RegisterEnumValue("TextEditorType", "SublimeText", (int)TextEditorType::SublimeText);
+		Engine->RegisterEnumValue("TextEditorType", "VSCode", (int)TextEditorType::VSCode);
+		Engine->RegisterEnumValue("TextEditorType", "VSCodium", (int)TextEditorType::VSCodium);
+		Engine->RegisterEnumValue("TextEditorType", "Vim", (int)TextEditorType::Vim);
+		Engine->RegisterEnumValue("TextEditorType", "Neovim", (int)TextEditorType::Neovim);
+		Engine->RegisterEnumValue("TextEditorType", "Helix", (int)TextEditorType::Helix);
 
 		Global::RegisterRunContexts(Engine);
 

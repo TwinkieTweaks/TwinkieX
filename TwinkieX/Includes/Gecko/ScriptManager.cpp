@@ -16,6 +16,8 @@
 #include "Exports/Icons/Icons.h"
 #include "Exports/Trackmania/Trackmania.h"
 #include "Exports/imgui/ExportImgui.h"
+#include "Exports/Json/ExportJson.h"
+#include "Exports/Extras/ExportExtras.h"
 #include "Exports/Nvg/ExportNvg.h"
 #include "Exports/Reflection/Reflection.h"
 #include "Exports/Net/Net.h"
@@ -228,6 +230,8 @@ namespace Gecko
 		Register("wstring", Exports::String::RegisterWString);
 		Register("game classes", Exports::Trackmania::Registrar);
 		Register("globals", Exports::Global::Registrar);
+		Register("Json", Exports::Json::Registrar);
+		Register("Regex, Crypto, Display, Math::Randomizer", Exports::Extras::Registrar);
 		Register("string", Exports::String::Registrar);
 		Register("Time", Exports::Time::Registrar);
 		Register("IO", Exports::IO::Registrar);
@@ -249,13 +253,14 @@ namespace Gecko
 	{
 		UninstallGameCallbacks();
 		UnregisterPluginStates();
+		Exports::Dev::RemoveAllProcIntercepts();
 
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
 		{
-			UnloadScriptSettings(Scripts[Idx]);
+			UnloadScriptSettings(*Scripts[Idx]);
 			RunCallback(Idx, CallbackType::OnDestroyed);
-			StopCoroutines(Scripts[Idx]);
-			Scripts[Idx].Ctxs.ReleaseAll();
+			StopCoroutines(*Scripts[Idx]);
+			Scripts[Idx]->Ctxs.ReleaseAll();
 		}
 
 		Engine->ShutDownAndRelease();
@@ -265,12 +270,12 @@ namespace Gecko
 
 	Script* ScriptManager::GetActiveScript()
 	{
-		return &(Scripts[ActiveScriptIdx]);
+		return Scripts[ActiveScriptIdx].get();
 	}
 
 	asIScriptContext* ScriptManager::GetActiveContext()
 	{
-		return Scripts[ActiveScriptIdx].Ctxs[(size_t)ActiveCallbackType];
+		return Scripts[ActiveScriptIdx]->Ctxs[(size_t)ActiveCallbackType];
 	}
 
 	void ScriptManager::BuildScriptByCallback(Script& Script, CallbackType CallbackType)
@@ -316,7 +321,7 @@ namespace Gecko
 		if (!Ctx || Ctx->IsNested() || ActiveCallbackType != CallbackType::Main) return nullptr;
 		if (ActiveScriptIdx < 0 || ActiveScriptIdx >= (intmax_t)Scripts.size()) return nullptr;
 
-		Script& Current = Scripts[ActiveScriptIdx];
+		Script& Current = *Scripts[ActiveScriptIdx];
 		if (Ctx == Current.Ctxs[(size_t)CallbackType::Main]) return &Current.MainWait;
 		for (Coroutine* Co : Current.Coroutines)
 		{
@@ -377,7 +382,7 @@ namespace Gecko
 
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
 		{
-			Script& Script = Scripts[Idx];
+			Script& Script = *Scripts[Idx];
 			if (!Script.Enabled || Script.Coroutines.empty()) continue;
 
 			Running = true;
@@ -395,7 +400,7 @@ namespace Gecko
 	{
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
 		{
-			Script& Target = Scripts[Idx];
+			Script& Target = *Scripts[Idx];
 			if (!Target.Enabled || std::find(Target.LoadCallbackIds.begin(), Target.LoadCallbackIds.end(), ClassId) == Target.LoadCallbackIds.end()) continue;
 
 			asIScriptModule* Module = Engine->GetModule((const char*)Target.Name.c_str());
@@ -404,13 +409,25 @@ namespace Gecko
 		}
 	}
 
+	size_t ScriptManager::IndexOf(const Script* Target) const
+	{
+		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
+		{
+			if (Scripts[Idx].get() == Target) return Idx;
+		}
+		return Scripts.size();
+	}
+
 	Script* ScriptManager::FindScript(std::string_view Identifier)
 	{
-		for (auto& Script : Scripts)
+		Script* Unloaded = nullptr;
+		for (auto& Script : AllScripts())
 		{
-			if (IsSameIdentifier(Script.Id, Identifier)) return &Script;
+			if (!IsSameIdentifier(Script.Id, Identifier)) continue;
+			if (Script.LoadError.empty()) return &Script;
+			if (!Unloaded) Unloaded = &Script;
 		}
-		return nullptr;
+		return Unloaded;
 	}
 
 	bool ScriptManager::BuildScript(Script& Script)
@@ -428,13 +445,14 @@ namespace Gecko
 
 		LoggertAngelscript.trace(FromStr(std::format("Compiling {}", (const char*)Script.Id.c_str())));
 
-		if (&Script >= Scripts.data() && &Script < Scripts.data() + Scripts.size())
+		if (size_t ScriptIdx = IndexOf(&Script); ScriptIdx < Scripts.size())
 		{
-			RunCallback((size_t)(&Script - Scripts.data()), CallbackType::OnDestroyed);
+			RunCallback(ScriptIdx, CallbackType::OnDestroyed);
 		}
 
 		StopCoroutines(Script);
 
+		Exports::Dev::RemoveProcIntercepts((const char*)Script.Name.c_str());
 		if (Engine->GetModule((const char*)Script.Name.c_str()))
 		{
 			Engine->DiscardModule((const char*)Script.Name.c_str());
@@ -519,42 +537,46 @@ namespace Gecko
 		return true;
 	}
 
+	static void FailPlugin(Script& Script, std::string Error)
+	{
+		if (!Script.LoadError.empty()) return;
+		LoggertAngelscript.error(FromStr(std::format("[{}] Not loaded: {}", (const char*)Script.Id.c_str(), Error)));
+		Script.LoadError = std::move(Error);
+		Script.Enabled = false;
+	}
+
+	static bool SupportsGame(const Script& Script)
+	{
+		const std::vector<std::string>& Games = Script.Manifest.SupportedGames;
+		return Games.empty() or std::any_of(Games.begin(), Games.end(), [](const std::string& Game)
+		{
+			return IsSameIdentifier(std::u8string((const char8_t*)GetGameName()), Game)
+#ifdef X64
+				or IsSameIdentifier(u8"TMNEXT", Game)
+#endif
+				;
+		});
+	}
+
 	void ScriptManager::ResolvePlugins()
 	{
-		auto Fail = [](Script& Script, std::string Error)
-		{
-			if (!Script.LoadError.empty()) return;
-			LoggertAngelscript.error(FromStr(std::format("[{}] Not loaded: {}", (const char*)Script.Id.c_str(), Error)));
-			Script.LoadError = std::move(Error);
-			Script.Enabled = false;
-		};
+		auto Fail = FailPlugin;
 
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
 		{
 			for (size_t Other = 0; Other < Idx; Other++)
 			{
-				if (Scripts[Other].Id == Scripts[Idx].Id) Fail(Scripts[Idx], std::format("another plugin already uses the identifier {}", (const char*)Scripts[Idx].Id.c_str()));
-				else if (Scripts[Other].Name == Scripts[Idx].Name) Fail(Scripts[Idx], std::format("another plugin already uses the module name {}", (const char*)Scripts[Idx].Name.c_str()));
+				if (Scripts[Other]->Id == Scripts[Idx]->Id) Fail(*Scripts[Idx], std::format("another plugin already uses the identifier {}", (const char*)Scripts[Idx]->Id.c_str()));
+				else if (Scripts[Other]->Name == Scripts[Idx]->Name) Fail(*Scripts[Idx], std::format("another plugin already uses the module name {}", (const char*)Scripts[Idx]->Name.c_str()));
 			}
 		}
 
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
-			const std::vector<std::string>& Games = Script.Manifest.SupportedGames;
-			if (Games.empty()) continue;
-
-			bool Supported = std::any_of(Games.begin(), Games.end(), [](const std::string& Game)
-			{
-				return IsSameIdentifier(std::u8string((const char8_t*)GetGameName()), Game)
-#ifdef X64
-					or IsSameIdentifier(u8"TMNEXT", Game)
-#endif
-					;
-			});
-			if (!Supported) Fail(Script, std::format("{} isn't in its supported games", GetGameName()));
+			if (!SupportsGame(Script)) Fail(Script, std::format("{} isn't in its supported games", GetGameName()));
 		}
 
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			if (!Script.LoadError.empty()) continue;
 			for (const std::string& Blocked : Script.Manifest.Blocks)
@@ -569,7 +591,7 @@ namespace Gecko
 			for (bool Changed = true; Changed;)
 			{
 				Changed = false;
-				for (auto& Script : Scripts)
+				for (auto& Script : AllScripts())
 				{
 					if (!Script.LoadError.empty()) continue;
 					for (const std::string& Identifier : Script.Manifest.Dependencies)
@@ -595,25 +617,25 @@ namespace Gecko
 			State[Idx] = 1;
 
 			bool Acyclic = true;
-			for (const std::vector<std::string>* List : { &Scripts[Idx].Manifest.Dependencies, &Scripts[Idx].Manifest.OptionalDependencies, &Scripts[Idx].Manifest.ExportDependencies })
+			for (const std::vector<std::string>* List : { &Scripts[Idx]->Manifest.Dependencies, &Scripts[Idx]->Manifest.OptionalDependencies, &Scripts[Idx]->Manifest.ExportDependencies })
 			{
 				for (const std::string& Identifier : *List)
 				{
 					::Gecko::Script* Dependency = FindScript(Identifier);
-					if (!Dependency or Dependency == &Scripts[Idx]) continue;
-					if (!Visit((size_t)(Dependency - Scripts.data()))) Acyclic = false;
+					if (!Dependency or Dependency == Scripts[Idx].get()) continue;
+					if (!Visit(IndexOf(Dependency))) Acyclic = false;
 				}
 			}
 
 			State[Idx] = 2;
 			Order.push_back(Idx);
-			if (!Acyclic) Fail(Scripts[Idx], "its dependencies form a cycle");
+			if (!Acyclic) Fail(*Scripts[Idx], "its dependencies form a cycle");
 			return Acyclic;
 		};
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++) Visit(Idx);
 		FailMissingDependencies();
 
-		std::vector<Script> Sorted;
+		std::vector<std::unique_ptr<Script>> Sorted;
 		Sorted.reserve(Scripts.size());
 		for (size_t Idx : Order) Sorted.push_back(std::move(Scripts[Idx]));
 		Scripts = std::move(Sorted);
@@ -621,7 +643,7 @@ namespace Gecko
 
 	void ScriptManager::BindImports()
 	{
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			if (!Script.LoadError.empty()) continue;
 
@@ -650,7 +672,7 @@ namespace Gecko
 		if constexpr (ILoggert::VerboseEnabled)
 		{
 			std::string Order;
-			for (auto& Script : Scripts)
+			for (auto& Script : AllScripts())
 			{
 				if (!Order.empty()) Order += ", ";
 				Order += (const char*)Script.Id.c_str();
@@ -659,7 +681,7 @@ namespace Gecko
 		}
 
 		size_t Built = 0;
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			if (BuildScript(Script)) Built++;
 		}
@@ -667,7 +689,7 @@ namespace Gecko
 		LoggertAngelscript.verbose(u8"Binding imports between plugins");
 		BindImports();
 
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			LoadScriptSettings(Script);
 		}
@@ -688,10 +710,10 @@ namespace Gecko
 		Script.SettingsStore.Name = PluginSectionName(Script);
 		RegisterSettings(Script, Script.SettingsStore);
 
-		size_t ScriptIdx = (size_t)(&Script - Scripts.data());
+		size_t ScriptIdx = IndexOf(&Script);
 		Veridian::RegisterSection(Script.SettingsStore.Name, (const char*)Script.DisplayName.c_str(),
 			[this, ScriptIdx] { RenderScriptSettings(ScriptIdx); },
-			[this, ScriptIdx] { return ScriptIdx < Scripts.size() && HasSettingsUi(Scripts[ScriptIdx]); });
+			[this, ScriptIdx] { return ScriptIdx < Scripts.size() && HasSettingsUi(*Scripts[ScriptIdx]); });
 
 		asIScriptModule* Module = Engine->GetModule((const char*)Script.Name.c_str());
 		asIScriptFunction* Load = Module ? Module->GetFunctionByDecl(CallbackTypeSignatures[(size_t)CallbackType::OnSettingsLoad]) : nullptr;
@@ -720,7 +742,7 @@ namespace Gecko
 
 	void ScriptManager::SaveSettings()
 	{
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			SaveScriptSettings(Script);
 		}
@@ -732,23 +754,30 @@ namespace Gecko
 	{
 		if (!Veridian::VastVeridian) return;
 
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
-			std::string Id((const char*)Script.Id.c_str());
-			std::string Name((const char*)Script.DisplayName.c_str());
-
-			Veridian::Register("PluginsFavorited", Id, Name, Veridian::VSettingType::VBool, &Script.Favorite, true);
-
-			if (!Script.LoadError.empty()) continue;
-
-			Veridian::Register("PluginsEnabled", Id, Name, Veridian::VSettingType::VBool, &Script.Enabled, true);
-			if (Script.Manifest.Essential) Script.Enabled = true;
+			RegisterPluginState(Script);
 		}
+	}
+
+	void ScriptManager::RegisterPluginState(Script& Script)
+	{
+		if (!Veridian::VastVeridian) return;
+
+		std::string Id((const char*)Script.Id.c_str());
+		std::string Name((const char*)Script.DisplayName.c_str());
+
+		Veridian::Register("PluginsFavorited", Id, Name, Veridian::VSettingType::VBool, &Script.Favorite, true);
+
+		if (!Script.LoadError.empty()) return;
+
+		Veridian::Register("PluginsEnabled", Id, Name, Veridian::VSettingType::VBool, &Script.Enabled, true);
+		if (Script.Manifest.Essential) Script.Enabled = true;
 	}
 
 	void ScriptManager::UnregisterPluginStates()
 	{
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			std::string Id((const char*)Script.Id.c_str());
 			Veridian::Unregister("PluginsFavorited", Id);
@@ -770,7 +799,8 @@ namespace Gecko
 	bool ScriptManager::CallFunction(Script& Target, asIScriptFunction* Function, CallbackType Type, const std::function<void(asIScriptContext*)>& SetArgs, bool* Result)
 	{
 		if (!Function || !Target.Enabled) return false;
-		if (&Target < Scripts.data() || &Target >= Scripts.data() + Scripts.size()) return false;
+		size_t TargetIdx = IndexOf(&Target);
+		if (TargetIdx >= Scripts.size()) return false;
 
 		asIScriptContext* Active = asGetActiveContext();
 		bool Nested = Active && Active->GetEngine() == Engine && Active->PushState() >= 0;
@@ -781,7 +811,7 @@ namespace Gecko
 		CallbackType PreviousCallbackType = ActiveCallbackType;
 		bool PreviousRunning = Running;
 
-		ActiveScriptIdx = (intmax_t)(&Target - Scripts.data());
+		ActiveScriptIdx = (intmax_t)TargetIdx;
 		ActiveCallbackType = Type;
 		Running = true;
 		if (not Nested and IsExecutingRenderCallback()) Exports::ImGui::CaptureStackBase();
@@ -845,7 +875,7 @@ namespace Gecko
 	{
 		if (Running || ScriptIdx >= Scripts.size()) return false;
 
-		Script& Script = Scripts[ScriptIdx];
+		Script& Script = *Scripts[ScriptIdx];
 		if (!Script.Enabled) return false;
 		if (CallbackType != CallbackType::Main && !Script.Ctxs[(size_t)CallbackType]) return false;
 
@@ -887,19 +917,19 @@ namespace Gecko
 
 	void ScriptManager::SetEnabled(size_t ScriptIdx, bool Enabled)
 	{
-		if (ScriptIdx >= Scripts.size() || Scripts[ScriptIdx].Enabled == Enabled) return;
-		if (Enabled && !Scripts[ScriptIdx].LoadError.empty()) return;
-		if (!Enabled && Scripts[ScriptIdx].Manifest.Essential) return;
+		if (ScriptIdx >= Scripts.size() || Scripts[ScriptIdx]->Enabled == Enabled) return;
+		if (Enabled && !Scripts[ScriptIdx]->LoadError.empty()) return;
+		if (!Enabled && Scripts[ScriptIdx]->Manifest.Essential) return;
 
 		if (Enabled)
 		{
-			Scripts[ScriptIdx].Enabled = true;
+			Scripts[ScriptIdx]->Enabled = true;
 			RunCallback(ScriptIdx, CallbackType::OnEnabled);
 		}
 		else
 		{
 			RunCallback(ScriptIdx, CallbackType::OnDisabled);
-			Scripts[ScriptIdx].Enabled = false;
+			Scripts[ScriptIdx]->Enabled = false;
 		}
 	}
 
@@ -918,9 +948,9 @@ namespace Gecko
 
 	void ScriptManager::RenderScriptSettings(size_t ScriptIdx)
 	{
-		if (ScriptIdx >= Scripts.size() || !HasSettingsUi(Scripts[ScriptIdx])) return;
+		if (ScriptIdx >= Scripts.size() || !HasSettingsUi(*Scripts[ScriptIdx])) return;
 
-		Script& Current = Scripts[ScriptIdx];
+		Script& Current = *Scripts[ScriptIdx];
 
 		std::vector<std::string> Categories;
 		for (const auto& Setting : Current.Settings)
@@ -1012,7 +1042,7 @@ namespace Gecko
 
 	Script* ScriptManager::GetScriptFromCtx(asIScriptContext* Ctx)
 	{
-		for (auto& Script : Scripts)
+		for (auto& Script : AllScripts())
 		{
 			size_t Idx = 0;
 			for ([[maybe_unused]] auto& _ : CallbackTypeSignatures)
@@ -1179,14 +1209,71 @@ namespace Gecko
 
 	void ScriptManager::AddFromFile(const std::filesystem::path& FilePath, const std::u8string& ScriptName)
 	{
-		Script NewScript;
-		NewScript.ScriptPath = FilePath;
-		NewScript.Name = ScriptName;
-		NewScript.Id = std::filesystem::is_directory(FilePath) ? FilePath.filename().u8string() : FilePath.stem().u8string();
+		auto NewScript = std::make_unique<Script>();
+		NewScript->ScriptPath = FilePath;
+		NewScript->Name = ScriptName;
+		NewScript->Id = std::filesystem::is_directory(FilePath) ? FilePath.filename().u8string() : FilePath.stem().u8string();
 
-		LoadSources(NewScript);
+		LoadSources(*NewScript);
 
-		Scripts.push_back(NewScript);
+		Scripts.push_back(std::move(NewScript));
+	}
+
+	bool ScriptManager::CheckLoadedPlugin(Script& Target)
+	{
+		for (auto& Other : AllScripts())
+		{
+			if (&Other == &Target or !Other.LoadError.empty()) continue;
+
+			bool Blocked = std::any_of(Other.Manifest.Blocks.begin(), Other.Manifest.Blocks.end(), [&Target](const std::string& Identifier) { return IsSameIdentifier(Target.Id, Identifier); });
+			if (Other.Id == Target.Id) FailPlugin(Target, std::format("another plugin already uses the identifier {}", (const char*)Target.Id.c_str()));
+			else if (Other.Name == Target.Name) FailPlugin(Target, std::format("another plugin already uses the module name {}", (const char*)Target.Name.c_str()));
+			else if (Blocked) FailPlugin(Target, std::format("blocked by {}", (const char*)Other.Id.c_str()));
+		}
+
+		if (!SupportsGame(Target)) FailPlugin(Target, std::format("{} isn't in its supported games", GetGameName()));
+
+		for (const std::string& Identifier : Target.Manifest.Dependencies)
+		{
+			Script* Dependency = FindScript(Identifier);
+			if (Dependency and Dependency->LoadError.empty()) continue;
+			FailPlugin(Target, Dependency ? std::format("its dependency {} isn't loaded", Identifier) : std::format("its dependency {} is missing", Identifier));
+		}
+
+		return Target.LoadError.empty();
+	}
+
+	Script* ScriptManager::LoadPlugin(const std::filesystem::path& FilePath)
+	{
+		std::error_code Error;
+		bool IsFolder = std::filesystem::is_directory(FilePath, Error);
+		if (not IsFolder and (not std::filesystem::is_regular_file(FilePath, Error) or FilePath.extension() != ".op")) return nullptr;
+
+		Script* Target = nullptr;
+		for (auto& Existing : AllScripts())
+		{
+			if (std::filesystem::equivalent(Existing.ScriptPath, FilePath, Error)) Target = &Existing;
+		}
+		if (Target and Target->LoadError.empty()) return Target;
+
+		if (Target)
+		{
+			LoadSources(*Target);
+		}
+		else
+		{
+			AddFromFile(FilePath, u8"");
+			Target = Scripts.back().get();
+		}
+
+		bool Built = CheckLoadedPlugin(*Target) and BuildScript(*Target);
+		if (Built) BindImports();
+		LoadScriptSettings(*Target);
+		RegisterPluginState(*Target);
+		if (Built) Target->Enabled = true;
+
+		LoggertAngelscript.print(LogFormat("[{}] {} by a plugin", (const char*)Target->Id.c_str(), Built ? "Loaded" : "Couldn't be loaded"));
+		return Built ? Target : nullptr;
 	}
 
 	void ScriptManager::ReloadScript(Script& Script)
@@ -1204,6 +1291,29 @@ namespace Gecko
 		LoadScriptSettings(Script);
 	}
 
+	void ScriptManager::ProcessPendingPluginChanges()
+	{
+		std::vector<std::u8string> Reloads = std::move(PendingReloads);
+		std::vector<std::u8string> Unloads = std::move(PendingUnloads);
+		PendingReloads.clear();
+		PendingUnloads.clear();
+
+		for (const std::u8string& Id : Reloads)
+		{
+			if (Script* Target = FindScript(std::string_view((const char*)Id.c_str(), Id.size()))) RebuildScript(*Target);
+		}
+
+		for (const std::u8string& Id : Unloads)
+		{
+			Script* Target = FindScript(std::string_view((const char*)Id.c_str(), Id.size()));
+			if (not Target or Target->Manifest.Essential) continue;
+			SaveScriptSettings(*Target);
+			SetEnabled(IndexOf(Target), false);
+			Target->LoadError = "Unloaded by a plugin";
+			LoggertAngelscript.print(LogFormat("[{}] Unloaded by a plugin", (const char*)Id.c_str()));
+		}
+	}
+
 	void ScriptManager::RenderDevMenu()
 	{
 		using namespace ImGui;
@@ -1212,7 +1322,7 @@ namespace Gecko
 		{
 			if (BeginMenu("Reload module"))
 			{
-				for (auto& Module : Scripts)
+				for (auto& Module : AllScripts())
 				{
 					if (MenuItem((const char*)Module.DisplayName.c_str()))
 					{
@@ -1226,9 +1336,9 @@ namespace Gecko
 			{
 				for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
 				{
-					if (MenuItem((const char*)Scripts[Idx].DisplayName.c_str(), nullptr, Scripts[Idx].Enabled, Scripts[Idx].LoadError.empty() && !Scripts[Idx].Manifest.Essential))
+					if (MenuItem((const char*)Scripts[Idx]->DisplayName.c_str(), nullptr, Scripts[Idx]->Enabled, Scripts[Idx]->LoadError.empty() && !Scripts[Idx]->Manifest.Essential))
 					{
-						SetEnabled(Idx, !Scripts[Idx].Enabled);
+						SetEnabled(Idx, !Scripts[Idx]->Enabled);
 					}
 				}
 

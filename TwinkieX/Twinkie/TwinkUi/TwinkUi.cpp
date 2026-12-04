@@ -275,6 +275,7 @@ void TwinkUi::Render()
 	if (TwinkUiState::RenderUi) Gecko::TheScriptManager->RunAll(Gecko::CallbackType::RenderInterface);
 
 	TwinkUiState::RenderNotifications();
+	Gecko::TheScriptManager->ProcessPendingPluginChanges();
 	ImGui::EndFormattingGroup();
 
 	if (Font) PopFont();
