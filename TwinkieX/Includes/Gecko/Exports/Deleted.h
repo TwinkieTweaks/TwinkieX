@@ -69,16 +69,6 @@ since   v1.0.0
 
 /*
 !CompatMeta
-for     Global
-with    void OnProtocolUrl(const string &in path)
-being   callback
-declare deleted
-since   v1.0.0
-!CompatMeta
-*/
-
-/*
-!CompatMeta
 for     Dev
 with    HookInfo@ Hook(uint64 ptr, int padding, const string&in func, int pushRegisters = 0, FreeRegister freeRegister = FreeRegister::Rax)
 with    void Unhook(HookInfo@ hook)

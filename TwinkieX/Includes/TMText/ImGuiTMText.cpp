@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "ImGuiTMText.h"
+#include <imgui/imgui_internal.h>
 
 namespace ImGui
 {
@@ -23,10 +24,16 @@ namespace ImGui
 			this->Shadow = !this->Shadow;
 			break;
 		case FormatSpecifierType_Narrow:
-			this->Narrow = !this->Narrow;
+			this->Narrow = true;
+			this->Wide = false;
 			break;
 		case FormatSpecifierType_Wide:
-			this->Wide = !this->Wide;
+			this->Narrow = false;
+			this->Wide = true;
+			break;
+		case FormatSpecifierType_ResetWidth:
+			this->Narrow = false;
+			this->Wide = false;
 			break;
 		case FormatSpecifierType_Color:
 		{
@@ -51,20 +58,6 @@ namespace ImGui
 		return true;
 	}
 
-	void FormatChunk::Render()
-	{
-		// TODO: Rest of format specifiers
-
-		std::string RenderedString = String;
-		if (State.ForceUpper) std::transform(String.begin(), String.end(), String.begin(), ::toupper);
-
-		PushStyleColor(ImGuiCol_Text, ColorConvertU32ToFloat4(State.Color));
-
-		TextUnformatted(String.c_str(), String.c_str() + String.length());
-
-		PopStyleColor();
-	}
-
 	FormatGroup& GetFormatGroup()
 	{
 		static FormatGroup Group;
@@ -82,65 +75,96 @@ namespace ImGui
 		GetFormatGroup() = {};
 	}
 
-    void TextTrackmania(const char* Text, TrackmaniaText::TextSyntax Syntax)
-    {
-        using namespace TrackmaniaText;
-        ImGuiStyle& Style = GetStyle();
+	static ImVec2 FormattedCharSize(const FormatState& State, const char* Text, const char* End)
+	{
+		ImVec2 Size = GetFont()->CalcTextSizeA(GetFontSize(), FLT_MAX, 0.0f, Text, End);
+		if (State.Wide) Size.x *= 1.5f;
+		if (State.Narrow) Size.x *= 0.7f;
+		if (State.Bold) Size.x += 1.0f;
+		return Size;
+	}
 
-        FormatSpecifierSearchResult SearchResult = FindAllFormatSpecifiers(Text, Syntax);
+	static void DrawFormattedChar(const FormatState& State, const ImVec2& Pos, uint32_t Color, const char* Text, const char* End)
+	{
+		ImDrawList* DrawList = GetWindowDrawList();
+		float Scale = State.Wide ? 1.5f : State.Narrow ? 0.7f : 1.0f;
+		float Slant = State.Italic ? 0.2f : 0.0f;
+		float Baseline = Pos.y + GetFontSize() * 0.8f;
 
-        FormatState CurrentState;
-        CurrentState.Color = ColorConvertFloat4ToU32(Style.Colors[ImGuiCol_Text]);
-        std::vector<FormatState> StateStack;
+		int First = DrawList->VtxBuffer.Size;
+		DrawList->AddText(GetFont(), GetFontSize(), Pos, Color, Text, End, 0.0f, nullptr, true);
+		if (State.Bold) DrawList->AddText(GetFont(), GetFontSize(), ImVec2(Pos.x + 1.0f, Pos.y), Color, Text, End, 0.0f, nullptr, true);
 
-        size_t Cursor = 0;
-        bool IsFirstChunk = true;
+		for (int Idx = First; Idx < DrawList->VtxBuffer.Size; Idx++)
+		{
+			ImVec2& Vertex = DrawList->VtxBuffer[Idx].pos;
+			Vertex.x = Pos.x + (Vertex.x - Pos.x) * Scale + (Baseline - Vertex.y) * Slant;
+		}
+	}
 
-        for (const auto& Specifier : SearchResult.Specifiers)
-        {
-            if (Specifier.Idx > Cursor)
-            {
-                std::string Part = SearchResult.OriginalText.substr(Cursor, Specifier.Idx - Cursor);
+	void TextTrackmania(const char* Text, TrackmaniaText::TextSyntax Syntax)
+	{
+		using namespace TrackmaniaText;
 
-                if (!IsFirstChunk) SameLine(0, 0);
-                FormatChunk{ CurrentState, Part }.Render();
-                IsFirstChunk = false;
-            }
+		FormatSpecifierSearchResult Found = FindAllFormatSpecifiers(Text, Syntax);
+		const uint32_t DefaultColor = GetColorU32(ImGuiCol_Text);
 
-            if (!CurrentState.ApplyFormatSpecifier(Specifier))
-            {
-                switch (Specifier.Type)
-                {
-                case FormatSpecifierType_ResetColor:
-                    CurrentState.Color = ColorConvertFloat4ToU32(Style.Colors[ImGuiCol_Text]);
-                    break;
-                case FormatSpecifierType_ResetAll:
-                    CurrentState = {};
-                    CurrentState.Color = ColorConvertFloat4ToU32(Style.Colors[ImGuiCol_Text]);
-                    break;
-                case FormatSpecifierType_BracketBegin:
-                    StateStack.push_back(CurrentState);
-                    break;
-                case FormatSpecifierType_BracketEnd:
-                    if (!StateStack.empty()) {
-                        CurrentState = StateStack.back();
-                        StateStack.pop_back();
-                    }
-                    break;
-				default:
-					break;
-                }
-            }
+		FormatState State;
+		State.Color = DefaultColor;
+		std::vector<FormatState> StateStack;
 
-            Cursor = Specifier.Idx;
-        }
+		const ImVec2 Start = GetCursorScreenPos();
+		const float LineHeight = GetTextLineHeight();
+		ImVec2 Pos = Start;
+		float Width = 0.0f;
 
-        if (Cursor < SearchResult.OriginalText.length())
-        {
-            std::string Remaining = SearchResult.OriginalText.substr(Cursor);
+		const char* Char = Found.OriginalText.c_str();
+		const char* End = Char + Found.OriginalText.length();
+		auto Specifier = Found.begin();
 
-            if (!IsFirstChunk) SameLine(0, 0);
-            FormatChunk{ CurrentState, Remaining }.Render();
-        }
-    }
+		while (true)
+		{
+			for (; Specifier != Found.end() and Specifier->Idx <= (size_t)(Char - Found.OriginalText.c_str()); ++Specifier)
+			{
+				if (State.ApplyFormatSpecifier(*Specifier)) continue;
+				if (Specifier->Type == FormatSpecifierType_ResetColor) State.Color = DefaultColor;
+				else if (Specifier->Type == FormatSpecifierType_ResetAll)
+				{
+					State = {};
+					State.Color = DefaultColor;
+				}
+				else if (Specifier->Type == FormatSpecifierType_BracketBegin) StateStack.push_back(State);
+				else if (Specifier->Type == FormatSpecifierType_BracketEnd and !StateStack.empty())
+				{
+					State = StateStack.back();
+					StateStack.pop_back();
+				}
+			}
+			if (Char >= End) break;
+
+			if (*Char == '\n')
+			{
+				Pos = ImVec2(Start.x, Pos.y + LineHeight);
+				Char++;
+				continue;
+			}
+
+			unsigned int Code = 0;
+			int Length = ImTextCharFromUtf8(&Code, Char, End);
+			if (State.ForceUpper and Code < 0x10000) Code = (unsigned int)(uintptr_t)CharUpperW((LPWSTR)(uintptr_t)Code);
+
+			char Encoded[5] = {};
+			ImTextCharToUtf8(Encoded, Code);
+			const char* EncodedEnd = Encoded + strlen(Encoded);
+
+			if (State.Shadow) DrawFormattedChar(State, ImVec2(Pos.x + 1.0f, Pos.y + 1.0f), IM_COL32(0, 0, 0, 255), Encoded, EncodedEnd);
+			DrawFormattedChar(State, Pos, State.Color, Encoded, EncodedEnd);
+
+			Pos.x += FormattedCharSize(State, Encoded, EncodedEnd).x;
+			Width = (std::max)(Width, Pos.x - Start.x);
+			Char += (std::max)(Length, 1);
+		}
+
+		Dummy(ImVec2(Width, Pos.y - Start.y + LineHeight));
+	}
 }

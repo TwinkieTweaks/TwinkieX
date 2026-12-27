@@ -18,7 +18,7 @@
     </a>
 </p>
 
-A work-in-progress cross-game fork of Twinkie for TM1.0, TMS, TMSX, TMO, TMNESWC, TMU, and TMCN.
+A cross-game fork of Twinkie for TM1.0, TMS, TMO, TMNESWC, TMU, and TMCN.
 
 ## Features (currently implemented)
 - **Automatic** GitHub release and versioning
@@ -41,7 +41,7 @@ You are welcome to contribute to this project.
 
 ## Screenshots
 ![](Media/Screenshots/TMCN.png)
-![](Media/Screenshots/TMSX.png)
+![](Media/Screenshots/TMS.png)
 
 ## Support
 There aren't any financial ways you can support TwinkieTweaks with, but we will be happy with a star!

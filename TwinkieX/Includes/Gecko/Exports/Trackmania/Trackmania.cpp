@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Trackmania.h"
+#include "GameEnums.h"
 #include <Gecko/Exports/GeckoAutoExport.h>
 #include <Twinkie/Twinkie.h>
 #include <Gecko/Exports/Math/Math.h>
@@ -16,10 +17,6 @@ namespace Gecko::Exports::Trackmania
 {
 	std::unordered_map<uint32_t, CMwClassInfo*> ClassIDToInfo;
 	std::unordered_map<std::string, CMwClassInfo*> ClassNameToInfo;
-#ifdef X64
-	std::unordered_map<uint32_t, CMwEnumInfo*> EnumIDToInfo;
-	std::unordered_map<std::string, CMwEnumInfo*> EnumNameToInfo;
-#endif
 
 	static std::vector<GeckoExport> s_BaseExports;
 	static std::vector<GeckoExport> s_Exports;
@@ -283,6 +280,8 @@ namespace Gecko::Exports::Trackmania
 		}
 		FASTARRAY_BEHAVIOUR(asBEHAVE_DESTRUCT, "void f()", asFUNCTION(CFastArray_dtor), asCALL_GENERIC);
 
+		static void CFastArray_AssignToGame(asIScriptGeneric* Script, CFastArrayGen* Dst, const CFastArrayGen* Src);
+
 		/*
 		!CompatMeta
 		for     Global
@@ -306,7 +305,7 @@ namespace Gecko::Exports::Trackmania
 
 			if (!OwnedArrays.contains(Dst))
 			{
-				if (auto Ctx = asGetActiveContext()) (void)0; // TODO: Raise an error, cannot assign to nod's array
+				CFastArray_AssignToGame(Script, Dst, Src);
 				return;
 			}
 
@@ -376,6 +375,29 @@ namespace Gecko::Exports::Trackmania
 			for (uint32_t Idx = 0; Idx < Count; Idx++)
 				if (Elems[Idx]) Engine->AddRefScriptObject(Elems[Idx], SubType);
 		}
+		static void CFastArray_AssignToGame(asIScriptGeneric* Script, CFastArrayGen* Dst, const CFastArrayGen* Src)
+		{
+			auto Engine = Script->GetEngine();
+			int SubTypeId = GenericSubTypeId(Script);
+			if (!IsPlainSubType(Engine, SubTypeId))
+			{
+				ContainerError("Unsupported element type");
+				return;
+			}
+
+			uint32_t Count = Dst->Ptr ? Dst->Size : 0;
+			if (Count != (Src->Ptr ? Src->Size : 0))
+			{
+				ContainerError("Can't change the length of an array that belongs to the game");
+				return;
+			}
+			if (Count == 0 or Dst->Ptr == Src->Ptr) return;
+
+			AddRefHandles(Engine, SubTypeId, Src->Ptr, Count);
+			ReleaseHandles(Engine, SubTypeId, Dst->Ptr, 0, Count);
+			memcpy(Dst->Ptr, Src->Ptr, (size_t)Count * GenericElemSize(Script));
+		}
+
 
 		static std::unordered_set<CFastBufferGen*> OwnedBuffers;
 
@@ -1073,7 +1095,7 @@ namespace Gecko::Exports::Trackmania
 	as      CGameApp@ GetApp()
 	being   function
 	declare full
-	games   TMU, ESWC, TMSX, TMO, TMS, TM1
+	games   TMU, ESWC, TMS, TMO, TM1
 	since   v0.1.0
 	!CompatMeta
 	*/
@@ -1148,6 +1170,14 @@ namespace Gecko::Exports::Trackmania
 		Script->SetReturnAddress(CastNod((CMwNod*)Script->GetObject(), (CMwClassInfo*)Script->GetAuxiliary()));
 	}
 
+	static bool IsNodPointer(CMwMemberInfo::EType Type)
+	{
+#ifdef X64
+		if (Type == CMwMemberInfo::CLASSNOTPERSISTENT) return true;
+#endif
+		return Type == CMwMemberInfo::CLASS;
+	}
+
 	static size_t VirtualValueSize(CMwMemberInfo::EType Type)
 	{
 		using enum CMwMemberInfo::EType;
@@ -1162,6 +1192,7 @@ namespace Gecko::Exports::Trackmania
 		case REAL:
 		case REALRANGE:
 		case ID:
+		case ENUM:
 			return sizeof(uint32_t);
 		case VEC2:
 			return sizeof(float) * 2;
@@ -1175,6 +1206,14 @@ namespace Gecko::Exports::Trackmania
 		case ISO4:
 			return sizeof(float) * 12;
 #ifdef X64
+		case ENUM8:
+		case NAT8:
+		case INT8:
+			return sizeof(uint8_t);
+		case ENUM16:
+		case NAT16:
+		case INT16:
+			return sizeof(uint16_t);
 		case INT2:
 		case NAT2:
 			return sizeof(uint32_t) * 2;
@@ -1212,7 +1251,7 @@ namespace Gecko::Exports::Trackmania
 		static constexpr CMwMemberInfo::EType Elements[] = {
 			BOOL, CLASS, COLOR, INT, ISO4, ISO3, ID, NATURAL, REAL, STRING, STRINGINT, VEC2, VEC3, VEC4,
 #ifdef X64
-			INT2, INT3, NAT2, NAT3,
+			INT2, INT3, NAT2, NAT3, ENUM, CLASSNOTPERSISTENT, NAT8, NAT16, INT8, INT16,
 #endif
 		};
 		for (CMwMemberInfo::EType Element : Elements)
@@ -1228,6 +1267,9 @@ namespace Gecko::Exports::Trackmania
 		switch (Element)
 		{
 		case CMwMemberInfo::CLASS: return sizeof(CMwNod*);
+#ifdef X64
+		case CMwMemberInfo::CLASSNOTPERSISTENT: return sizeof(void*);
+#endif
 		case CMwMemberInfo::STRING: return (uint32_t)CFastString::GetSize();
 		case CMwMemberInfo::STRINGINT: return (uint32_t)CFastStringInt::GetSize();
 		default: return (uint32_t)VirtualValueSize(Element);
@@ -1394,7 +1436,7 @@ namespace Gecko::Exports::Trackmania
 		CMwNod* Nod = (CMwNod*)Script->GetObject();
 		CMwMemberInfo* Member = (CMwMemberInfo*)Script->GetAuxiliary();
 
-		if (Member->GetType() == CLASS)
+		if (IsNodPointer(Member->GetType()))
 		{
 			Script->SetReturnAddress(gTwinkie.TrackmaniaMgr.ParamGet<CMwNod*>(Nod, Member));
 			return;
@@ -1416,6 +1458,11 @@ namespace Gecko::Exports::Trackmania
 		case INTRANGE:
 		case NATURAL:
 		case NATURALRANGE:
+		case ENUM:
+#ifdef X64
+		case ENUM8:
+		case ENUM16:
+#endif
 			Script->SetReturnDWord(*(const uint32_t*)Value);
 			break;
 		default:
@@ -1423,6 +1470,40 @@ namespace Gecko::Exports::Trackmania
 			break;
 		}
 	}
+
+#ifdef X64
+	static void VirtualListGetter(asIScriptGeneric* Script)
+	{
+		struct ListValue
+		{
+			alignas(16) uint8_t Bytes[64] = {};
+		};
+		static thread_local std::unordered_map<const CMwMemberInfo*, ListValue> Values;
+
+		auto Nod = (CMwNod*)Script->GetObject();
+		auto Member = (CMwMemberInfo*)Script->GetAuxiliary();
+
+		TwinkTrackmania::VirtualGetResult<uint8_t> Result;
+		CMwStack Stack{};
+		gTwinkie.TrackmaniaMgr.PushToStack(&Stack, Member);
+		Nod->VirtualParam_Get(&Stack, &Result);
+
+		if (not Result.pReturnValue)
+		{
+			asGetActiveContext()->SetException("The game has no list here");
+			return;
+		}
+		if (Result.pReturnValue < Result.Storage or Result.pReturnValue >= Result.Storage + sizeof(Result.Storage))
+		{
+			Script->SetReturnAddress(Result.pReturnValue);
+			return;
+		}
+
+		ListValue& Value = Values[Member];
+		memcpy(Value.Bytes, Result.pReturnValue, (size_t)(Result.Storage + sizeof(Result.Storage) - Result.pReturnValue));
+		Script->SetReturnAddress(Value.Bytes);
+	}
+#endif
 
 	void VirtualSetAs(asIScriptGeneric* Script)
 	{
@@ -1450,13 +1531,12 @@ namespace Gecko::Exports::Trackmania
 		WriteVirtualValue(Nod, Member, Value);
 	}
 
-	static std::string VirtualSetType(CMwMemberInfo* Member)
+	static std::string VirtualSetType(CMwMemberInfo::EType Type)
 	{
 		using enum CMwMemberInfo::EType;
 
-		switch (Member->GetType())
+		switch (Type)
 		{
-		case CLASS: return std::format("{}@", ((CMwMemberInfoClass*)Member)->GetClassInfo()->GetName());
 		case BOOL: return "bool";
 		case INT:
 		case INTRANGE: return "int";
@@ -1475,11 +1555,73 @@ namespace Gecko::Exports::Trackmania
 		case INT3: return "int3";
 		case NAT2: return "nat2";
 		case NAT3: return "nat3";
+		case NAT8: return "uint8";
+		case NAT16: return "uint16";
+		case INT8: return "int8";
+		case INT16: return "int16";
 #endif
 		case ID: return "MwId";
 		default: return {};
 		}
 	}
+
+	static std::string VirtualSetType(CMwMemberInfo* Member)
+	{
+		if (Member->GetType() == CMwMemberInfo::CLASS) return std::format("{}@", ((CMwMemberInfoClass*)Member)->GetClassInfo()->GetName());
+		return CMwMemberInfo::IsEnum(Member->GetType()) ? GameEnums::MemberType(Member) : VirtualSetType(Member->GetType());
+	}
+
+	static bool IsEnumNameTaken(const CMwClassInfo* Class, const CMwMemberInfo* Member)
+	{
+		return GameEnums::Exists(std::format("{}::{}", Class->GetName(), Member->GetName()));
+	}
+
+	static const char* PropertySuffix(const CMwClassInfo* Class, const CMwMemberInfo* Member)
+	{
+		return IsEnumNameTaken(Class, Member) ? "" : " property";
+	}
+
+	static void EnumGetter(asIScriptGeneric* Script)
+	{
+		auto Member = (const CMwMemberInfo*)Script->GetAuxiliary();
+		uint32_t Value = 0;
+		memcpy(&Value, (const uint8_t*)Script->GetObject() + Member->MemberOffset, VirtualValueSize(Member));
+		Script->SetReturnDWord(Value);
+	}
+
+	static void EnumSetter(asIScriptGeneric* Script)
+	{
+		auto Member = (const CMwMemberInfo*)Script->GetAuxiliary();
+		uint32_t Value = Script->GetArgDWord(0);
+		memcpy((uint8_t*)Script->GetObject() + Member->MemberOffset, &Value, VirtualValueSize(Member));
+	}
+
+#ifdef X64
+	static void VirtualEnumListGetter(asIScriptGeneric* Script)
+	{
+		void* List = gTwinkie.TrackmaniaMgr.ParamGet<uint8_t>((CMwNod*)Script->GetObject(), (CMwMemberInfo*)Script->GetAuxiliary());
+		if (not List) asGetActiveContext()->SetException("The game has no list here");
+		Script->SetReturnAddress(List);
+	}
+
+	static std::string EnumListType(const CMwMemberInfo* Member)
+	{
+		using enum CMwMemberInfo::EType;
+
+		std::string Element = GameEnums::MemberType(Member);
+		if (Element.empty()) Element = "uint";
+
+		switch (Member->GetType())
+		{
+		case ENUMARRAY: return std::format("MwFastArray<{}>", Element);
+		case ENUMBUFFER: return std::format("MwFastBuffer<{}>", Element);
+		case ENUMBUFFERCAT: return std::format("MwFastBufferCat<{}>", Element);
+		case ENUMSARRAY: return std::format("MwSArray<{}>", Element);
+		case ENUMSTRIDEDARRAY: return std::format("MwStridedArray<{}>", Element);
+		default: return {};
+		}
+	}
+#endif
 
 	static std::unordered_map<std::string, asITypeInfo*> s_TypeCache;
 
@@ -1489,6 +1631,33 @@ namespace Gecko::Exports::Trackmania
 		asITypeInfo* Type = Engine->GetTypeInfoByName(Name.c_str());
 		if (Type) s_TypeCache.emplace(Name, Type);
 		return Type;
+	}
+
+	static std::string ClassTypeName(asIScriptEngine* Engine, const CMwClassInfo* Class)
+	{
+		bool Known = std::any_of(ClassIDToInfo.begin(), ClassIDToInfo.end(), [Class](const auto& Entry) { return Entry.second == Class; });
+		return Known and FindClassType(Engine, Class->GetName()) ? Class->GetName() : std::string();
+	}
+
+	static std::string ListTypeName(asIScriptEngine* Engine, const CMwMemberInfo* Member)
+	{
+		ListType Type = GetListType(Member->GetType());
+		if (not ListElementSize(Type.Element)) return {};
+
+		std::string Element;
+		if (IsNodPointer(Type.Element))
+		{
+			Element = ClassTypeName(Engine, ((const CMwMemberInfoClassArray*)Member)->GetArrayClassInfo());
+			if (Element.empty()) return {};
+			Element += "@";
+		}
+		else
+		{
+			Element = VirtualSetType(Type.Element);
+			if (Type.Element == CMwMemberInfo::STRING) Element = "string";
+			else if (Type.Element == CMwMemberInfo::STRINGINT) Element = "wstring";
+		}
+		return Element.empty() ? Element : std::format("{}<{}>", Type.IsBuffer ? "MwFastBuffer" : "MwFastArray", Element);
 	}
 
 	struct ClassScope
@@ -1526,7 +1695,7 @@ namespace Gecko::Exports::Trackmania
 		std::string Type = VirtualSetType(Member);
 		if (Type.empty() || !Scope.Type) return;
 
-		std::string Decl = std::format("void set_{}({} value) property", Member->GetName(), Type);
+		std::string Decl = std::format("void set_{}({} value){}", Member->GetName(), Type, PropertySuffix(Class, Member));
 		if (Scope.HasMethodDecl(std::string("set_") + Member->GetName(), Decl)) return;
 
 		Engine->RegisterObjectMethod(Class->GetName().c_str(), Decl.c_str(), asFUNCTION(VirtualSetAs), asCALL_GENERIC, Member);
@@ -2001,7 +2170,6 @@ namespace Gecko::Exports::Trackmania
 			uint8_t b = 0;
 			uint8_t a = 0;
 		};
-		static_assert(sizeof(RGBAColor) == 4);
 
 		static uint8_t ToChannel(float Value)
 		{
@@ -2191,6 +2359,10 @@ namespace Gecko::Exports::Trackmania
 
 		static std::string TypeName(const CMwMemberInfoProc::Param& Param, CMwStack::ItemType Type)
 		{
+			if (Param.Type.Kind == CMwMemberInfoProc::Type::ENUM)
+			{
+				if (std::string EnumType = GameEnums::ParamType(Param.Type.AdditionalInfo); not EnumType.empty()) return EnumType;
+			}
 			if (Type != CMwStack::ITEM_OBJECT) return ValueTypeName(Type) ? ValueTypeName(Type) : "";
 
 			auto Class = ClassIDToInfo.find(Param.Type.AdditionalInfo);
@@ -2392,9 +2564,9 @@ namespace Gecko::Exports::Trackmania
 	{
 		static void Invoke(CMwNod* Nod, CMwMemberInfoAction* Member)
 		{
-			if (Member->Action)
+			if (ActionFn Action = Member->GetAction())
 			{
-				Member->Action(Nod);
+				Action(Nod);
 				return;
 			}
 
@@ -2421,6 +2593,15 @@ namespace Gecko::Exports::Trackmania
 		}
 	}
 
+	static void MwAddRef(CMwNod* Nod) { gTwinkie.TrackmaniaMgr.AddRefNod(Nod); }
+	static void MwRelease(CMwNod* Nod) { gTwinkie.TrackmaniaMgr.ReleaseNod(Nod); }
+
+	static void RegisterRefCounting(asIScriptEngine* Engine, const std::string& Class)
+	{
+		Engine->RegisterObjectMethod(Class.c_str(), "void MwAddRef()", asFUNCTION(MwAddRef), asCALL_CDECL_OBJLAST);
+		Engine->RegisterObjectMethod(Class.c_str(), "void MwRelease()", asFUNCTION(MwRelease), asCALL_CDECL_OBJLAST);
+	}
+
 	static inline void RegisterClass(asIScriptEngine* Engine, CMwClassInfo* Class)
 	{
 		if (FindClassType(Engine, Class->GetName())) return;
@@ -2430,33 +2611,6 @@ namespace Gecko::Exports::Trackmania
 		if (TypeId >= 0) s_TypeCache[Class->GetName()] = Engine->GetTypeInfoById(TypeId);
 
 		if (Class->GetCtorFn()) Engine->RegisterObjectBehaviour(Class->GetName().c_str(), asBEHAVE_FACTORY, (Class->GetName() + std::string("@ f()")).c_str(), asFUNCTION(Class->GetCtorFn()), asCALL_CDECL);
-	
-//		// TODO: Check if this is how enum registration should be
-//#ifdef TMCN
-//		if (Class->ClassEnums)
-//		{
-//			uint32_t EnumID = Class->ClassID;
-//			for (size_t EnumIdx = 0; EnumIdx < Class->ClassEnumsCount; EnumIdx++)
-//			{
-//				CMwEnumInfo* Enum = Class->ClassEnums[EnumIdx];
-//
-//				Engine->RegisterEnum(Enum->EnumName);
-//
-//				size_t EnumValueIdx = 0;
-//				for (auto& EnumValue : *Enum)
-//				{
-//					Engine->RegisterEnumValue(Enum->EnumName, EnumValue, (int)EnumValueIdx);
-//					EnumValueIdx++;
-//				}
-//
-//				EnumIDToInfo[EnumID] = Enum;
-//				EnumNameToInfo[Enum->EnumName] = Enum;
-//
-//				EnumIdx++;
-//				EnumID++;
-//			}
-//		}
-//#endif
 	}
 
 	static void RegisterMemberVirtual(asIScriptEngine* Engine, CMwClassInfo* Class, CMwMemberInfo* Member, const ClassScope& Scope)
@@ -2485,14 +2639,56 @@ namespace Gecko::Exports::Trackmania
 		case STRINGINT:
 			GameStrings::Register(Engine, Class, Member, Scope);
 			break;
+#ifdef X64
+		case ENUMARRAY:
+		case ENUMBUFFER:
+			Engine->RegisterObjectMethod(
+				Class->GetName().c_str(),
+				std::format("{}& get_{}() property", EnumListType(Member), Member->GetName()).c_str(),
+				asFUNCTION(VirtualEnumListGetter),
+				asCALL_GENERIC,
+				Member
+			);
+			break;
+		case CLASSNOTPERSISTENT:
+		{
+			std::string Type = ClassTypeName(Engine, ((CMwMemberInfoClass*)Member)->GetClassInfo());
+			if (Type.empty()) break;
+
+			Engine->RegisterObjectMethod(
+				Class->GetName().c_str(),
+				std::format("{}@ get_{}() property", Type, Member->GetName()).c_str(),
+				asFUNCTION(VirtualGetAs),
+				asCALL_GENERIC,
+				Member
+			);
+			break;
+		}
+#endif
 		default:
 		{
+			if (std::string List = ListTypeName(Engine, Member); not List.empty())
+			{
+#ifdef X64
+				Engine->RegisterObjectMethod(
+					Class->GetName().c_str(),
+					std::format("{}& get_{}() property", List, Member->GetName()).c_str(),
+					asFUNCTION(VirtualListGetter),
+					asCALL_GENERIC,
+					Member
+				);
+#else
+				ListViews::Register(Engine, Class, Member);
+#endif
+				break;
+			}
+
 			std::string Type = VirtualSetType(Member);
 			if (Type.empty()) break;
 
 			Engine->RegisterObjectMethod(
 				Class->GetName().c_str(),
-				std::format("{} get_{}() property", Type, Member->GetName()).c_str(),
+				std::format("{} get_{}(){}", Type, Member->GetName(), PropertySuffix(Class, Member)).c_str(),
 				asFUNCTION(VirtualGetAs),
 				asCALL_GENERIC,
 				Member
@@ -2501,6 +2697,14 @@ namespace Gecko::Exports::Trackmania
 		}
 		}
 	}
+
+#ifdef X64
+	static void EmbeddedGetter(asIScriptGeneric* Script)
+	{
+		auto Member = (const CMwMemberInfo*)Script->GetAuxiliary();
+		Script->SetReturnAddress((void*)((uintptr_t)Script->GetObject() + Member->MemberOffset));
+	}
+#endif
 
 	static void RegisterMemberNormal(asIScriptEngine* Engine, CMwClassInfo* Class, CMwMemberInfo* Member, const ClassScope& Scope)
 	{
@@ -2610,6 +2814,37 @@ namespace Gecko::Exports::Trackmania
 			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("int {}", Member->GetName()).c_str(), Member->MemberOffset);
 			break;
 		}
+		case ENUM:
+#ifdef X64
+		case ENUM8:
+		case ENUM16:
+#endif
+		{
+			std::string Type = GameEnums::MemberType(Member);
+			if (Type.empty()) break;
+
+			if (Member->GetType() == ENUM and not IsEnumNameTaken(Class, Member))
+			{
+				Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("{} {}", Type, Member->GetName()).c_str(), Member->MemberOffset);
+				break;
+			}
+
+			const char* Suffix = PropertySuffix(Class, Member);
+			Engine->RegisterObjectMethod(Class->GetName().c_str(), std::format("{} get_{}(){}", Type, Member->GetName(), Suffix).c_str(), asFUNCTION(EnumGetter), asCALL_GENERIC, Member);
+			Engine->RegisterObjectMethod(Class->GetName().c_str(), std::format("void set_{}({} value){}", Member->GetName(), Type, Suffix).c_str(), asFUNCTION(EnumSetter), asCALL_GENERIC, Member);
+			break;
+		}
+#ifdef X64
+		case ENUMARRAY:
+		case ENUMBUFFER:
+		case ENUMBUFFERCAT:
+		case ENUMSARRAY:
+		case ENUMSTRIDEDARRAY:
+		{
+			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("{} {}", EnumListType(Member), Member->GetName()).c_str(), Member->MemberOffset);
+			break;
+		}
+#endif
 		case ID:
 		{
 			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("MwId {}", Member->GetName()).c_str(), Member->MemberOffset);
@@ -2697,11 +2932,148 @@ namespace Gecko::Exports::Trackmania
 			GameStrings::Register(Engine, Class, Member, Scope);
 			break;
 		}
+#ifdef X64
+		case AGGREG:
+		{
+			std::string Type = ClassTypeName(Engine, ((CMwMemberInfoClass*)Member)->GetClassInfo());
+			if (Type.empty()) break;
+
+			Engine->RegisterObjectMethod(
+				Class->GetName().c_str(),
+				std::format("{}@ get_{}() property", Type, Member->GetName()).c_str(),
+				asFUNCTION(EmbeddedGetter),
+				asCALL_GENERIC,
+				Member
+			);
+			break;
+		}
+		case CLASSNOTPERSISTENT:
+		{
+			std::string Type = ClassTypeName(Engine, ((CMwMemberInfoClass*)Member)->GetClassInfo());
+			if (not Type.empty()) Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("{}@ {}", Type, Member->GetName()).c_str(), Member->MemberOffset);
+			break;
+		}
+		case NAT8:
+		case NAT16:
+		case INT8:
+		case INT16:
+		{
+			Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("{} {}", VirtualSetType(Member), Member->GetName()).c_str(), Member->MemberOffset);
+			break;
+		}
+#endif
 		default:
 		{
+			if (std::string List = ListTypeName(Engine, Member); not List.empty())
+			{
+				Engine->RegisterObjectProperty(Class->GetName().c_str(), std::format("{} {}", List, Member->GetName()).c_str(), Member->MemberOffset);
+			}
 			break;
 		}
 		}
+	}
+
+#ifdef X64
+	namespace UnlistedVehicleMembers
+	{
+		static constexpr const char* VisState = "CSceneVehicleVisState";
+
+		struct Property
+		{
+			const char* Type;
+			std::string Name;
+			int Offset;
+		};
+
+		struct Wheel
+		{
+			const char* Name;
+			int Offset;
+		};
+
+		static constexpr Wheel Wheels[] = {
+			{ "FL", O_M_VISSTATE_WHEEL_FL_TMCN },
+			{ "FR", O_M_VISSTATE_WHEEL_FR_TMCN },
+			{ "RR", O_M_VISSTATE_WHEEL_RR_TMCN },
+			{ "RL", O_M_VISSTATE_WHEEL_RL_TMCN },
+		};
+		static constexpr const char* Axes[] = { "Left", "Up", "Dir" };
+
+		static std::vector<Property> Properties()
+		{
+			std::vector<Property> List = {
+				{ "vec3", "WorldVel", O_M_VISSTATE_WORLDVEL_TMCN },
+				{ "float", "SimulationTimeCoef", O_M_VISSTATE_SIMULATIONTIMECOEF_TMCN },
+			};
+			for (const Wheel& Wheel : Wheels)
+			{
+				List.emplace_back("float", std::string(Wheel.Name) + "WheelRotSpeed", Wheel.Offset + O_M_VISWHEEL_ROTSPEED_TMCN);
+				List.emplace_back("float", std::string(Wheel.Name) + "SlipCoef", Wheel.Offset + O_M_VISWHEEL_SLIPCOEF_TMCN);
+			}
+			return List;
+		}
+
+		static void GetAxis(asIScriptGeneric* Script)
+		{
+			auto Rotation = (const float*)((uintptr_t)Script->GetObject() + O_M_VISSTATE_LOCATION_TMCN);
+			auto Axis = (uintptr_t)Script->GetAuxiliary();
+			new (Script->GetAddressOfReturnLocation()) Math::vec3{ Rotation[Axis], Rotation[Axis + 3], Rotation[Axis + 6] };
+		}
+
+		static void GetMaterial(asIScriptGeneric* Script)
+		{
+			Script->SetReturnDWord(*(const uint16_t*)((uintptr_t)Script->GetObject() + (uintptr_t)Script->GetAuxiliary()));
+		}
+
+		static uint32_t GetCurrentEntityID(const CMwNod* Player)
+		{
+			uintptr_t Vehicle = Player ? *(const uintptr_t*)((uintptr_t)Player + O_M_CSMPLAYER_VEHICLE_TMCN) : 0;
+			return Vehicle ? *(const uint32_t*)(Vehicle + O_M_VEHICLE_ENTITYID_TMCN) : 0;
+		}
+
+		static void Register(asIScriptEngine* Engine)
+		{
+			if (FindClassType(Engine, "CSmPlayer"))
+			{
+				Engine->RegisterObjectMethod("CSmPlayer", "uint GetCurrentEntityID()", asFUNCTION(GetCurrentEntityID), asCALL_CDECL_OBJLAST);
+			}
+			if (not FindClassType(Engine, VisState)) return;
+
+			for (const Property& Property : Properties())
+			{
+				Engine->RegisterObjectProperty(VisState, std::format("{} {}", Property.Type, Property.Name).c_str(), Property.Offset);
+			}
+			for (uintptr_t Axis = 0; Axis < std::size(Axes); Axis++)
+			{
+				Engine->RegisterObjectMethod(VisState, std::format("vec3 get_{}() const property", Axes[Axis]).c_str(), asFUNCTION(GetAxis), asCALL_GENERIC, (void*)Axis);
+			}
+			if (not Engine->GetTypeInfoByName("EPlugSurfaceMaterialId")) return;
+			for (const Wheel& Wheel : Wheels)
+			{
+				Engine->RegisterObjectMethod(
+					VisState,
+					std::format("EPlugSurfaceMaterialId get_{}GroundContactMaterial() const property", Wheel.Name).c_str(),
+					asFUNCTION(GetMaterial),
+					asCALL_GENERIC,
+					(void*)(uintptr_t)(Wheel.Offset + O_M_VISWHEEL_MATERIAL_TMCN)
+				);
+			}
+		}
+	}
+#endif
+
+	std::vector<std::string> UnlistedMembers([[maybe_unused]] const std::string& ClassName)
+	{
+		std::vector<std::string> Names;
+#ifdef X64
+		if (ClassName == UnlistedVehicleMembers::VisState)
+		{
+			for (const auto& Property : UnlistedVehicleMembers::Properties()) Names.push_back(Property.Name);
+			for (const char* Axis : UnlistedVehicleMembers::Axes) Names.emplace_back(Axis);
+			for (const auto& Wheel : UnlistedVehicleMembers::Wheels) Names.push_back(std::string(Wheel.Name) + "GroundContactMaterial");
+		}
+#endif
+		return Names;
 	}
 
 	// Registers all classes available from the engine manager.
@@ -2728,6 +3100,9 @@ namespace Gecko::Exports::Trackmania
 				RegisterClass(Engine, Class);
 			}
 		}
+
+		GameEnums::Register(Engine);
+
 		for (auto& TmEngine : EngineMgr->Engines)
 		{
 			if (!TmEngine) continue;
@@ -2806,7 +3181,7 @@ namespace Gecko::Exports::Trackmania
 					Engine->RegisterObjectMethod(
 						Class->GetName().c_str(),
 						std::format(
-							"{}@ opCast()",
+							"{}@ opImplCast()",
 							Parent->GetName()
 						).c_str(),
 						asFUNCTION(Caster),
@@ -2819,6 +3194,8 @@ namespace Gecko::Exports::Trackmania
 
 					Parent = Parent->ParentClassInfo;
 				}
+				if (HasMwNodParent || Class->GetName() == "CMwNod") RegisterRefCounting(Engine, Class->GetName());
+
 				asITypeInfo* ClassType = HasMwNodParent ? FindClassType(Engine, Class->GetName()) : nullptr;
 				if (ClassType && !ClassType->GetMethodByDecl("CMwNod@ opImplCast()"))
 				{
@@ -2835,6 +3212,9 @@ namespace Gecko::Exports::Trackmania
 			std::cout << "Registered engine " << TmEngine->EngineName << " (ID 0x" << std::hex << TmEngine->EngineID << std::dec << ")\n";
 #endif
 		}
+#ifdef X64
+		UnlistedVehicleMembers::Register(Engine);
+#endif
 		s_TypeCache.clear();
 	}
 
@@ -2860,6 +3240,7 @@ namespace Gecko::Exports::Trackmania
 	void Cleanup()
 	{
 		Procs::s_Bindings.clear();
+		GameEnums::Clear();
 	}
 }
 
@@ -2879,9 +3260,6 @@ namespace TwinkieX
 
 namespace TwinkieX::Trackmania
 {
-	static_assert(sizeof(MwId) == sizeof(uint32_t));
-	static_assert(sizeof(RGBAColor) == sizeof(GT::RgbaColors::RGBAColor));
-
 	std::string MwId::GetName() const { return GT::MwIds::GetName(&Value); }
 	void MwId::SetName(const std::string& Name) { GT::MwIds::SetName(Name, &Value); }
 	bool MwId::IsValid() const { return GT::MwIds::IsValid(&Value); }
@@ -3005,6 +3383,16 @@ namespace TwinkieX::Trackmania
 		if (not ValueSize) return false;
 		std::memcpy(Out, Value, (std::min)(Size, ValueSize));
 		return true;
+	}
+
+	std::string GetEnumTypeName(const CMwMemberInfo* Member)
+	{
+		return GT::GameEnums::MemberType(Member);
+	}
+
+	std::vector<std::string> GetEnumValueNames(const CMwMemberInfo* Member)
+	{
+		return GT::GameEnums::ValueNames(Member);
 	}
 
 	bool GetList(CMwNod* Nod, const std::string& MemberName, ListView& List)

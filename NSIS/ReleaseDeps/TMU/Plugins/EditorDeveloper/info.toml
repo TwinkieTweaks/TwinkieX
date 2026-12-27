@@ -1,0 +1,10 @@
+[meta]
+name = "Editor Developer Tools"
+author = "Openplanet & TwinkieTweaks"
+category = "Map Editor"
+
+[game]
+supported_games = [ "TMU" ]
+
+[script]
+imports = [ "Patch.as" ]

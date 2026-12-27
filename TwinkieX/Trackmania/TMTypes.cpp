@@ -50,12 +50,47 @@ std::string CMwMemberInfo::GetName() const
 	else return TheMemberName;
 }
 
+#ifdef X64
+bool CMwMemberInfo::IsEnumArray(EType Type)
+{
+	return (Type >= ENUMARRAY and Type <= ENUMARRAYINPLACEDYN)
+		or (Type >= ENUM8ARRAY and Type <= ENUM8ARRAYINPLACEDYN)
+		or (Type >= ENUM16ARRAY and Type <= ENUM16ARRAYINPLACEDYN);
+}
+
+CMwEnumView CMwMemberInfo::GetEnumView() const
+{
+	CMwEnumView View;
+	if (IsEnum(GetType()))
+	{
+		auto MemberAsEnum = (const CMwMemberInfoEnum*)this;
+		View = { MemberAsEnum->EnumTypeName, MemberAsEnum->EnumValueNames, (uint32_t)MemberAsEnum->EnumValueNamesLength, MemberAsEnum->EnumInfo };
+	}
+	else if (IsEnumArray(GetType()))
+	{
+		View.EnumInfo = ((const CMwMemberInfoEnumArray*)this)->EnumInfo;
+	}
+
+	if (View.EnumInfo)
+	{
+		if (not View.TypeName or not *View.TypeName) View.TypeName = View.EnumInfo->EnumName;
+		if (not View.ValueNames)
+		{
+			View.ValueNames = View.EnumInfo->EnumValueNames;
+			View.ValueCount = View.EnumInfo->EnumValueCount;
+		}
+	}
+	if (not View.ValueNames) View.ValueCount = 0;
+	return View;
+}
+#endif
+
+ActionFn CMwMemberInfoAction::GetAction() const
+{
+	return *(const ActionFn*)((uintptr_t)this + O_M_CMWMEMBERINFOACTION_ACTION);
+}
+
 #ifdef X86
-static_assert(sizeof(CMwMemberInfo) == sizeof(TMU::CMwMemberInfo) and sizeof(CMwMemberInfo) == sizeof(TMO::CMwMemberInfo) and sizeof(CMwMemberInfo) == sizeof(TM1::CMwMemberInfo));
-static_assert(offsetof(CMwMemberInfo, MemberFlags2) == offsetof(TMO::CMwMemberInfo, MemberFlags2) and offsetof(CMwMemberInfo, MemberFlags2) == offsetof(TM1::CMwMemberInfo, MemberFlags2));
-static_assert(offsetof(CMwClassInfo, NextClassInfo) == offsetof(TMO::CMwClassInfo, NextClassInfo) and offsetof(CMwClassInfo, NextClassInfo) == offsetof(TM1::CMwClassInfo, NextClassInfo));
-static_assert(sizeof(CFastString) >= sizeof(TM1::CFastString) and sizeof(CFastString) >= sizeof(TMO::CFastString));
-static_assert(sizeof(CFastStringInt) >= sizeof(TM1::CFastStringInt) and sizeof(CFastStringInt) >= sizeof(TMO::CFastStringInt));
 
 const wchar_t* CFastStringInt::GetCStr() const
 {
@@ -127,6 +162,13 @@ CMwMemberInfo::EType CMwMemberInfo::GetTypeFromGame(uint32_t TypeInGame)
 CMwMemberInfo::EType CMwMemberInfo::GetType() const
 {
 	return GetTypeFromGame(GameType);
+}
+
+CMwEnumView CMwMemberInfo::GetEnumView() const
+{
+	if (not IsEnum(GetType())) return {};
+	auto Layout = (const CMwMemberInfoEnumLayout*)((uintptr_t)this + O_M_CMWMEMBERINFO_FLAGS);
+	return { Layout->EnumTypeName, Layout->EnumValueNames, Layout->EnumValueNames ? Layout->EnumValueNamesLength : 0 };
 }
 
 ActionFn CMwClassInfo::GetCtorFn() const

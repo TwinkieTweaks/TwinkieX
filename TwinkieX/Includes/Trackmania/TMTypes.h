@@ -193,6 +193,18 @@ struct CMwParam
 	void* Ptr;
 };
 
+struct CMwEnumInfo;
+
+struct CMwEnumView
+{
+	const char* TypeName = nullptr;
+	const char* const* ValueNames = nullptr;
+	uint32_t ValueCount = 0;
+	const CMwEnumInfo* EnumInfo = nullptr;
+
+	const char* GetValueName(uint32_t Value) const { return ValueNames and Value < ValueCount ? ValueNames[Value] : nullptr; }
+};
+
 #ifdef X64
 // Information about a class' member
 // This class is exclusive to X64
@@ -531,6 +543,15 @@ struct CMwMemberInfo
 		VIRTUAL_ADD = 0b01000000,
 		VIRTUAL_SUB = 0b10000000,
 	};
+
+	enum EFlags2
+	{
+		SCRIPT_API = 0x4000
+	};
+
+	static bool IsEnum(EType Type) { return Type == ENUM or Type == ENUM8 or Type == ENUM16; }
+	static bool IsEnumArray(EType Type);
+	CMwEnumView GetEnumView() const;
 	
 	// Type of the member
 	EType MemberType;
@@ -568,8 +589,27 @@ struct CMwEnumInfo
 	uint32_t EnumValueCount;
 	const char** EnumValueNames;
 
+	static constexpr uint32_t NO_OWNER = 0xFFFFFFFF;
+	static bool IsSharedId(uint32_t EnumId) { return EnumId >> 24 == 0x31; }
+	static uint32_t SharedIndex(uint32_t EnumId) { return EnumId & 0xFFFFFF; }
+
 	const char** begin() { return EnumValueNames; }
 	const char** end() { return EnumValueNames + EnumValueCount; }
+};
+
+struct CMwMemberDescription
+{
+	uint32_t MemberID;
+	const char* Text;
+	uint32_t Unknown;
+	uint32_t Unknown2;
+};
+
+struct CMwClassDescription
+{
+	const char* Text;
+	CMwMemberDescription* Members;
+	uint32_t MembersAmount;
 };
 
 // Information about a class
@@ -601,13 +641,13 @@ struct CMwClassInfo
 	// Padding for unknown data
 	uint64_t Padding[12];
 
-	char** Description;
+	CMwClassDescription* Description;
 
-	uint64_t Padding2;
+	uint64_t Padding2[2];
 	CMwEnumInfo** ClassEnums;
 	uint32_t ClassEnumsCount;
 	uint32_t Padding3;
-	uint64_t Padding4[2];
+	uint64_t Padding4;
 
 	// File extension for this class
 	char* FileExtName;
@@ -674,7 +714,19 @@ struct CMwMemberInfoEnum : CMwMemberInfo
 	uint32_t Padding2;
 	const char** EnumValueNames;
 
-	uint64_t Unknown;
+	CMwEnumInfo* EnumInfo;
+	uint32_t EnumID;
+};
+
+struct CMwMemberInfoEnumArray : CMwMemberInfo
+{
+	uint8_t Padding[16];
+
+	const char* ElementNameSingular;
+
+	uint64_t Padding2[2];
+
+	CMwEnumInfo* EnumInfo;
 };
 
 // Info for a member who is an array of CLASSes (like CLASSBUFFER)
@@ -894,6 +946,8 @@ struct CMwMemberInfo
 	std::string GetName() const;
 	EType GetType() const;
 	static EType GetTypeFromGame(uint32_t GameType);
+	static bool IsEnum(EType Type) { return Type == ENUM; }
+	CMwEnumView GetEnumView() const;
 
 	uint32_t GameType;
 
@@ -1056,6 +1110,16 @@ struct CMwMemberInfoClassArrayLayout : MemberInfoT
 	const char* ElementNameSingular;
 	uint32_t Pad3;
 	ClassInfoT* ArrayClassInfo;
+};
+
+struct CMwMemberInfoEnumLayout
+{
+	uint32_t Flags;
+	uint32_t Flags2;
+
+	const char* EnumTypeName;
+	uint32_t EnumValueNamesLength;
+	const char** EnumValueNames;
 };
 
 template<typename MemberInfoT>
@@ -1254,11 +1318,6 @@ namespace TMS
 	using namespace TMO;
 }
 
-namespace TMSX
-{
-	using namespace TMO;
-}
-
 namespace ESWC
 {
 	using namespace TMO;
@@ -1409,7 +1468,6 @@ namespace TM1
 	case EGame::Trackmania1: { namespace G = TM1; __VA_ARGS__ } \
 	case EGame::TrackmaniaOriginal: { namespace G = TMO; __VA_ARGS__ } \
 	case EGame::TrackmaniaSunrise: { namespace G = TMS; __VA_ARGS__ } \
-	case EGame::TrackmaniaSunriseExtreme: { namespace G = TMSX; __VA_ARGS__ } \
 	case EGame::TrackmaniaNationsESWC: { namespace G = ESWC; __VA_ARGS__ } \
 	case EGame::TrackmaniaUnited: \
 	case EGame::TrackmaniaChina: \
@@ -1422,10 +1480,8 @@ namespace TM1
 // Info of an ACTION type member
 struct CMwMemberInfoAction : CMwMemberInfo
 {
-	uint8_t Padding[8];
-
 	// The action function itself
-	ActionFn Action;
+	ActionFn GetAction() const;
 };
 
 class CMwValueStd

@@ -92,9 +92,9 @@ namespace Gecko::Exports::Import
 		if (!Plugin) return {};
 
 		std::error_code Error;
-		if (std::filesystem::is_directory(Plugin->ScriptPath, Error))
+		if (std::filesystem::path Root = Gecko::PluginRootFolder(*Plugin); not Root.empty())
 		{
-			std::filesystem::path Path = Plugin->ScriptPath / Relative;
+			std::filesystem::path Path = Root / Relative;
 			return std::filesystem::is_regular_file(Path, Error) ? Path : std::filesystem::path();
 		}
 

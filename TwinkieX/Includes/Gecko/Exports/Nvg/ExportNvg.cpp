@@ -556,6 +556,7 @@ namespace Gecko::Exports::Nvg
 	void Registrar(asIScriptEngine* Engine)
 	{
 		Engine->SetDefaultNamespace("nvg");
+		Engine->RegisterTypedef("Font", "int");
 
 		/*
 		!CompatMeta

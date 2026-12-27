@@ -45,7 +45,7 @@ class CompatInfo:
         self.decl: DeclInfo = DeclInfo.Undefined
         self.reason = ""
         self.of = ""
-        self.games = ["TMCN", "TMU", "ESWC", "TMSX", "TMO", "TMS", "TM1"]
+        self.games = ["TMCN", "TMU", "ESWC", "TMS", "TMO", "TM1"]
         self.since = ""
 
         self.line = 0

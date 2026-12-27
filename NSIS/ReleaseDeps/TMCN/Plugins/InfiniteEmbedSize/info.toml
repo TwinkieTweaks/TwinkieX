@@ -1,0 +1,10 @@
+[meta]
+name = "Infinite embed size"
+author = "Openplanet & TwinkieTweaks"
+category = "Patches"
+
+[game]
+supported_games = [ "TMCN" ]
+
+[script]
+imports = [ "Patch.as" ]

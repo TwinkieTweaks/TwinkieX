@@ -31,6 +31,8 @@ namespace TwinkieX::Reflection
 	TWINKIEX_API MwClassInfo* GetType(const std::string& Name);
 	TWINKIEX_API MwClassInfo* TypeOf(CMwNod* Nod);
 	TWINKIEX_API int32_t GetRefCount(CMwNod* Nod);
+	TWINKIEX_API void AddRef(CMwNod* Nod);
+	TWINKIEX_API void Release(CMwNod* Nod);
 
 	TWINKIEX_API void ExploreNod(CMwNod* Nod);
 	TWINKIEX_API void ExploreNod(const std::string& Name, CMwNod* Nod);

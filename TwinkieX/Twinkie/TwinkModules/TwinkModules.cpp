@@ -45,6 +45,7 @@ namespace TwinkModules
 		bool Seen = false;
 		bool Started = false;
 		bool WasEnabled = true;
+		bool BuiltIn = false;
 		Gecko::SettingsSection Section;
 		std::vector<std::shared_ptr<Gecko::PluginSetting>> Settings;
 		std::vector<ModuleTab> Tabs;
@@ -288,12 +289,31 @@ namespace TwinkModules
 			auto Found = s_States.find(Module);
 			if (Found == s_States.end()) return false;
 			bool AnySetting = std::any_of(Found->second.Settings.begin(), Found->second.Settings.end(), [](const auto& Setting) { return not Setting->Hidden; });
-			return AnySetting or not Found->second.Tabs.empty() or Module->RendersSettings;
+			return Module->Enabled and (AnySetting or not Found->second.Tabs.empty() or Module->RendersSettings);
 		});
 		Veridian::SetSectionCategory(State.Section.Name, "Module");
 
 		CurrentScope Scope(Module);
 		Module->OnSettingsLoad(State.Section);
+	}
+
+	void Register(IModule* Module, bool BuiltIn)
+	{
+		StateOf(Module).BuiltIn = BuiltIn;
+		Veridian::Register("Modules", Module->ID, Module->Name, Veridian::VSettingType::VBool, &Module->Enabled);
+		if (not Module->Enabled) LoggertTwink.print(LogFormat("Module {} is disabled", Module->Name));
+	}
+
+	bool IsBuiltIn(IModule* Module)
+	{
+		return StateOf(Module).BuiltIn;
+	}
+
+	static void SaveModule(IModule* Module, ModuleState& State)
+	{
+		CurrentScope Scope(Module);
+		State.Section.Clear();
+		Module->OnSettingsSave(State.Section);
 	}
 
 	void Tick(float DeltaMs)
@@ -307,6 +327,8 @@ namespace TwinkModules
 			if (Module->Enabled != State.WasEnabled)
 			{
 				State.WasEnabled = Module->Enabled;
+				LoggertTwink.print(LogFormat("{} module {}", Module->Enabled ? "Enabled" : "Disabled", Module->Name));
+				if (not Module->Enabled) SaveModule(Module, State);
 				CurrentScope Scope(Module);
 				if (Module->Enabled) Module->OnEnabled();
 				else Module->OnDisabled();
@@ -385,9 +407,16 @@ namespace TwinkModules
 		return AnyBlocks([&](IModule* Module) { return Module->OnMouseWheel(X, Y); });
 	}
 
-	void ProtocolUrl(const std::string& Path)
+	bool ProtocolUrl(const std::string& Id, const std::string& Path)
 	{
-		ForEachEnabled([&](IModule* Module) { Module->OnProtocolUrl(Path); });
+		bool Found = false;
+		ForEachEnabled([&](IModule* Module)
+		{
+			if (Found or _stricmp(Module->ID, Id.c_str()) != 0) return;
+			Found = true;
+			Module->OnProtocolUrl(Path);
+		});
+		return Found;
 	}
 
 	void NodLoaded(CMwNod* Nod, uint32_t ClassId)
@@ -406,10 +435,7 @@ namespace TwinkModules
 		for (IModule* Module : AllModules())
 		{
 			if (not Module or not Module->Enabled) continue;
-			ModuleState& State = StateOf(Module);
-			CurrentScope Scope(Module);
-			State.Section.Clear();
-			Module->OnSettingsSave(State.Section);
+			SaveModule(Module, StateOf(Module));
 		}
 	}
 

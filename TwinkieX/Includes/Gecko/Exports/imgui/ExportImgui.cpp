@@ -678,6 +678,7 @@ namespace Gecko::Exports::ImGui
 		*/
 		bool BeginAs_Open(std::u8string& title, bool* open, int flags)
 		{
+			*open = true;
 			Gecko_Exports_ImGui_GuardNonRender(false);
 			bool Shown = Begin((const char*)title.c_str(), open, flags);
 			PushItem(UiItem::Window, [] { ::ImGui::End(); });
@@ -840,6 +841,7 @@ namespace Gecko::Exports::ImGui
 		*/
 		bool BeginTabItemAs_Open(std::u8string& label, bool* open, int flags)
 		{
+			*open = true;
 			Gecko_Exports_ImGui_GuardNonRender(false);
 			if (not BeginTabItem((const char*)label.c_str(), open, flags)) return false;
 			PushItem(UiItem::TabItem, [] { ::ImGui::EndTabItem(); });
@@ -1827,8 +1829,8 @@ namespace Gecko::Exports::ImGui
 			uintptr_t RaceAddr = (uintptr_t)Race;
 			if (IsGame(EGame::TrackmaniaOriginal))
 				return ReadAddr(int32_t, RaceAddr + O_M_CTRACKMANIARACE_INTERFACEVISIBLE_TMO) != 0;
-			if (IsGame(EGame::TrackmaniaSunriseExtreme))
-				return ReadAddr(int32_t, RaceAddr + O_M_CTRACKMANIARACE_INTERFACEVISIBLE_TMSX) != 0;
+			if (IsGame(EGame::TrackmaniaSunrise))
+				return ReadAddr(int32_t, RaceAddr + O_M_CTRACKMANIARACE_INTERFACEVISIBLE_TMS) != 0;
 			if (IsGame(EGame::TrackmaniaNationsESWC))
 				return ReadAddr(int32_t, RaceAddr + O_M_CTRACKMANIARACE_INTERFACEHIDDEN_ESWC) == 0;
 			if (IsGame(EGame::TrackmaniaUnited))

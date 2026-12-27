@@ -64,7 +64,7 @@ namespace TwinkieX::Net
 		TWINKIEX_API std::string ResponseHeader(const std::string& Key) const;
 		TWINKIEX_API std::string String() const;
 		TWINKIEX_API TwinkieX::Json::Value Json() const;
-		TWINKIEX_API void SaveToFile(const std::string& Path) const;
+		TWINKIEX_API bool SaveToFile(const std::string& Path) const;
 		TWINKIEX_API std::vector<uint8_t> Buffer() const;
 
 	private:

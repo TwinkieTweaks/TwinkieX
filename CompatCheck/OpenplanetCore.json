@@ -47207,7 +47207,7 @@
             "name": "OnProtocolUrl",
             "decl": "void OnProtocolUrl(const string &in path)",
             "desc": "",
-            "note": "Not on the plugin callbacks page. TwinkieX keeps it declared but doesn't call it."
+            "note": "Not on the plugin callbacks page."
         }
     ]
 }

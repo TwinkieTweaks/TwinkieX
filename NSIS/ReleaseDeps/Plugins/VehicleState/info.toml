@@ -1,0 +1,9 @@
+[meta]
+name = "Vehicle state"
+author = "Openplanet & TwinkieTweaks"
+category = "Developer"
+essential = true
+
+[script]
+exports = [ "Export.as" ]
+shared_exports = [ "StateWrappers.as" ]

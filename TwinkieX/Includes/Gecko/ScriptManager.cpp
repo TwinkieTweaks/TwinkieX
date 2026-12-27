@@ -1,9 +1,11 @@
 #include "pch.h"
 #include "ScriptManager.h"
+#include "ApiExport.h"
 #include <Twinkie/TwinkModules/TwinkModules.h>
 
 #define CCPP_IMPL
-#include <ccpp.h>
+#include <ccpp/ccpp.h>
+#include <charconv>
 
 #include <fstream>
 #include <unordered_set>
@@ -29,6 +31,7 @@
 #include "Exports/SQLite/SQLite.h"
 #include "Exports/Audio/Audio.h"
 #include "Exports/Discord/Discord.h"
+#include "Exports/Utils/Utils.h"
 #include "Exports/Net/Net.h"
 #include "Exports/Dev/Dev.h"
 #include "Exports/Meta/Meta.h"
@@ -84,7 +87,17 @@ namespace Gecko
 	with    void OnLoadCallback(CMwNod@ nod)
 	being   callback
 	declare full
-	games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
+	games   TMCN, TMU, ESWC, TMO, TMS, TM1
+	since   v1.0.0
+	!CompatMeta
+	*/
+	/*
+	!CompatMeta
+	for     Global
+	with    void OnProtocolUrl(const string &in path)
+	being   callback
+	declare full
+	games   TMCN
 	since   v1.0.0
 	!CompatMeta
 	*/
@@ -94,7 +107,7 @@ namespace Gecko
 	with    void SimulationStep()
 	being   callback
 	declare added
-	games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
+	games   TMCN, TMU, ESWC, TMO, TMS, TM1
 	since   v1.0.0
 	!CompatMeta
 	*/
@@ -188,6 +201,8 @@ namespace Gecko
 		return true;
 	}
 
+	static const std::u8string CompatibilityScript = u8"Compatibility.as";
+
 	static std::u8string NormalizeScriptPath(std::string_view Path)
 	{
 		std::u8string Normal = ToU8(Path);
@@ -240,6 +255,7 @@ namespace Gecko
 	{
 		Engine->SetEngineProperty(asEP_PROPERTY_ACCESSOR_MODE, 2);
 		Engine->SetEngineProperty(asEP_DISALLOW_EMPTY_LIST_ELEMENTS, true);
+		Engine->SetEngineProperty(asEP_ALLOW_IMPLICIT_HANDLE_TYPES, true);
 		Engine->SetMessageCallback(asFUNCTION(MessageCallback), nullptr, asCALL_CDECL);
 
 		auto Register = [this](const char* Name, void (*Registrar)(asIScriptEngine*))
@@ -280,6 +296,9 @@ namespace Gecko
 		Register("Discord", Exports::Discord::Registrar);
 		Register("Settings", Exports::Settings::Registrar);
 		Register("Meta", Exports::Meta::Registrar);
+#ifdef X86
+		Register("TwinkieX::Utils", Exports::Utils::Registrar);
+#endif
 
 		LoggertAngelscript.print(LogFormat("Registered {} functions, {} types, {} enums and {} funcdefs", Engine->GetGlobalFunctionCount(), Engine->GetObjectTypeCount(), Engine->GetEnumCount(), Engine->GetFuncdefCount()));	}
 
@@ -446,6 +465,15 @@ namespace Gecko
 		}
 	}
 
+	bool ScriptManager::InvokeProtocolUrl(Script& Target, const std::string& Path)
+	{
+		asIScriptModule* Module = Engine->GetModule((const char*)Target.Name.c_str());
+		asIScriptFunction* Callback = Module ? Module->GetFunctionByDecl(CallbackTypeSignatures[(size_t)CallbackType::OnProtocolUrl]) : nullptr;
+		if (!Callback || !Target.Enabled || Target.Unstable) return false;
+		CallFunction(Target, Callback, CallbackType::OnProtocolUrl, [&Path](asIScriptContext* Ctx) { Ctx->SetArgAddress(0, (void*)&Path); });
+		return true;
+	}
+
 	size_t ScriptManager::IndexOf(const Script* Target) const
 	{
 		for (size_t Idx = 0; Idx < Scripts.size(); Idx++)
@@ -528,7 +556,8 @@ namespace Gecko
 			LogCompiling(SectionName);
 
 			std::u8string SourceCode = Script.SourceCodes[SourceIdx];
-			Preprocess(SourceCode, Defines);
+			PluginManifest Directives;
+			Preprocess(SourceCode, Defines, IsPluginScript(Script.ScriptPath) ? &Directives : nullptr);
 			ScriptBuilder.AddSectionFromMemory((const char*)SectionName.c_str(), (const char*)SourceCode.c_str());
 		}
 		for (::Gecko::Script* Dependency : ExportSources)
@@ -591,9 +620,35 @@ namespace Gecko
 			return IsSameIdentifier(std::u8string((const char8_t*)GetGameName()), Game)
 #ifdef X64
 				or IsSameIdentifier(u8"TMNEXT", Game)
+				or IsSameIdentifier(u8"next", Game)
 #endif
 				;
 		});
+	}
+
+	static bool IsGameVersion(const std::string& Version)
+	{
+		static constexpr std::string_view Format = "0000-00-00 00:00";
+		if (Version.size() != 10 and Version.size() != Format.size()) return false;
+		for (size_t Idx = 0; Idx < Version.size(); Idx++)
+		{
+			bool IsDigit = Version[Idx] >= '0' and Version[Idx] <= '9';
+			if (Format[Idx] == '0' ? !IsDigit : Version[Idx] != Format[Idx]) return false;
+		}
+		return true;
+	}
+
+	static std::string GameVersionError(const Script& Script)
+	{
+		static constexpr std::string_view FirstTrackmaniaYear = "2003";
+		static const std::string Build = ApiExport::GameBuildDate();
+		if (Build < FirstTrackmaniaYear) return {};
+
+		const std::string& Min = Script.Manifest.MinGameVersion;
+		const std::string& Max = Script.Manifest.MaxGameVersion;
+		if (IsGameVersion(Min) and Build.compare(0, Min.size(), Min) < 0) return std::format("it needs game version {} or newer, this one is from {}", Min, Build);
+		if (IsGameVersion(Max) and Build.compare(0, Max.size(), Max) > 0) return std::format("it needs game version {} or older, this one is from {}", Max, Build);
+		return {};
 	}
 
 	void ScriptManager::ResolvePlugins()
@@ -612,6 +667,8 @@ namespace Gecko
 		for (auto& Script : AllScripts())
 		{
 			if (!SupportsGame(Script)) Fail(Script, std::format("{} isn't in its supported games", GetGameName()));
+			std::string VersionError = GameVersionError(Script);
+			if (!VersionError.empty()) Fail(Script, VersionError);
 			std::string SignatureError = SignatureModeError(Script);
 			if (!SignatureError.empty()) Fail(Script, SignatureError);
 		}
@@ -1103,9 +1160,130 @@ namespace Gecko
 		return nullptr;
 	}
 
-	void ScriptManager::Preprocess(std::u8string& Src, const std::vector<std::string>& Defines)
+	bool ScriptManager::IsPluginScript(const std::filesystem::path& Path)
+	{
+		std::error_code Error;
+		return Path.extension() == ".as" and Path.stem().u8string().starts_with(u8"Plugin_") and not std::filesystem::is_directory(Path, Error);
+	}
+
+	bool ScriptManager::IsPluginPath(const std::filesystem::path& Path)
+	{
+		std::error_code Error;
+		return std::filesystem::is_directory(Path, Error) or Path.extension() == ".op" or IsPluginScript(Path);
+	}
+
+	std::vector<PluginFile> ScriptManager::FindPluginFiles(bool Log) const
+	{
+		std::vector<PluginFile> Files;
+		auto Scan = [&Files, Log](const std::filesystem::path& Folder, bool FromApplicationFolder, bool ScriptsOnly)
+		{
+			std::error_code Error;
+			size_t Count = 0;
+			for (const auto& Entry : std::filesystem::directory_iterator(Folder, Error))
+			{
+				const std::filesystem::path& Path = Entry.path();
+				if (not (ScriptsOnly ? IsPluginScript(Path) : IsPluginPath(Path)))
+				{
+					if (Log and not ScriptsOnly) LoggertAngelscript.verbose(LogFormat("Skipping {}, it isn't a plugin folder, an .op archive or a Plugin_*.as script", (const char*)Path.filename().u8string().c_str()));
+					continue;
+				}
+
+				if (Log) LoggertAngelscript.verbose(LogFormat("Found plugin {}", (const char*)Path.u8string().c_str()));
+				Files.push_back({ Path, FromApplicationFolder });
+				Count++;
+			}
+
+			if (not Log) return;
+			if (Error == std::errc::no_such_file_or_directory and FromApplicationFolder) LoggertAngelscript.verbose(LogFormat("No plugin folder at {}", (const char*)Folder.u8string().c_str()));
+			else if (Error) LoggertAngelscript.warn(LogFormat("Couldn't read the plugin folder {}: {}", (const char*)Folder.u8string().c_str(), Error.message()));
+			else if (Count or not ScriptsOnly) LoggertAngelscript.print(LogFormat("Found {} plugins in {}", Count, (const char*)Folder.u8string().c_str()));
+		};
+
+		Scan(ApplicationPluginsPath, true, false);
+		Scan(ApplicationScriptsPath, true, true);
+		Scan(Folders::Ensure(UserPluginsPath), false, false);
+		Scan(Folders::Ensure(UserScriptsPath), false, true);
+		for (const std::filesystem::path& Path : UnmovedPlugins)
+		{
+			std::error_code Error;
+			if (std::filesystem::exists(Path, Error)) Files.push_back({ Path, false });
+		}
+		return Files;
+	}
+
+	std::vector<std::filesystem::path> ScriptManager::ImportFolders() const
+	{
+		return { UserScriptsPath, UserImportsPath, ApplicationScriptsPath };
+	}
+
+	void ScriptManager::MovePluginsOutOfScripts()
+	{
+		std::error_code Error;
+		bool FirstTime = not std::filesystem::exists(UserPluginsPath, Error);
+
+		std::vector<std::filesystem::path> Plugins;
+		for (const auto& Entry : std::filesystem::directory_iterator(UserScriptsPath, Error))
+		{
+			std::error_code EntryError;
+			const std::filesystem::path& Path = Entry.path();
+			bool IsPluginFolder = Entry.is_directory(EntryError) and (FirstTime or std::filesystem::exists(Path / "info.toml", EntryError));
+			if (IsPluginFolder or Path.extension() == ".op") Plugins.push_back(Path);
+		}
+
+		Folders::Ensure(UserPluginsPath);
+		for (const std::filesystem::path& Path : Plugins)
+		{
+			std::string Name = (const char*)Path.filename().u8string().c_str();
+			std::filesystem::path Target = UserPluginsPath / Path.filename();
+			std::error_code MoveError;
+			if (std::filesystem::exists(Target, MoveError))
+			{
+				LoggertAngelscript.warn(LogFormat("{} is in the Scripts folder, but {} already exists. It won't be loaded, plugins belong in the Plugins folder", Name, (const char*)Target.u8string().c_str()));
+				continue;
+			}
+
+			std::filesystem::rename(Path, Target, MoveError);
+			if (MoveError)
+			{
+				LoggertAngelscript.warn(LogFormat("Couldn't move {} from the Scripts folder to the Plugins folder, so it's loaded from there for now: {}", Name, MoveError.message()));
+				UnmovedPlugins.push_back(Path);
+			}
+			else LoggertAngelscript.print(LogFormat("Moved {} from the Scripts folder to the Plugins folder", Name));
+		}
+	}
+
+	static bool ApplyDirective(PluginManifest& Manifest, std::string_view Name, std::string_view Value)
+	{
+		if (Value.size() >= 2 and Value.front() == '"' and Value.back() == '"') Value = Value.substr(1, Value.size() - 2);
+
+		if (Name == "name") Manifest.Name = Value;
+		else if (Name == "author") Manifest.Author = Value;
+		else if (Name == "category") Manifest.Category = Value;
+		else if (Name == "version") Manifest.Version = Value;
+		else if (Name == "min_game_version") Manifest.MinGameVersion = Value;
+		else if (Name == "max_game_version") Manifest.MaxGameVersion = Value;
+		else if (Name == "siteid") std::from_chars(Value.data(), Value.data() + Value.size(), Manifest.SiteId);
+		else return Name == "perms";
+		return true;
+	}
+
+	void ScriptManager::Preprocess(std::u8string& Src, const std::vector<std::string>& Defines, PluginManifest* Directives, std::vector<std::string>* Includes)
 	{
 		ccpp::processor Preprocessor;
+
+		if (Directives)
+		{
+			Preprocessor.set_command_callback([Directives, Includes](const char* Name, const char* Value)
+			{
+				if (not ApplyDirective(*Directives, Name, Value ? Value : "") and Includes) LoggertAngelscript.warn(LogFormat("Skipping the unknown directive #{}", Name));
+				return true;
+			});
+			Preprocessor.set_include_callback([Includes](const char* Path)
+			{
+				if (Includes) Includes->push_back(Path);
+				return true;
+			});
+		}
 
 		for (const std::string& Define : Defines) Preprocessor.add_define(Define.c_str());
 
@@ -1123,8 +1301,8 @@ namespace Gecko
 #else
 			Preprocessor.add_define("MANIA64");
 #endif
-			// TODO: Maybe add a signature toggle?
-			Preprocessor.add_define("SIG_DEVELOPER");
+			static constexpr const char* SignatureDefines[] = { "SIG_OFFICIAL", "SIG_REGULAR", "SIG_DEVELOPER" };
+			Preprocessor.add_define(SignatureDefines[std::clamp<int64_t>(SignatureMode, 0, 2)]);
 
 			auto NtDll = LoadLibrary(L"ntdll.dll");
 			if (NtDll && GetProcAddress(NtDll, "wine_get_version"))
@@ -1147,6 +1325,7 @@ namespace Gecko
 	{
 		std::ifstream Stream(Path, std::ios::binary);
 		std::string Contents((std::istreambuf_iterator<char>(Stream)), std::istreambuf_iterator<char>());
+		if (Contents.starts_with("\xEF\xBB\xBF")) Contents.erase(0, 3);
 		return std::u8string((const char8_t*)Contents.data(), Contents.size());
 	}
 
@@ -1185,6 +1364,38 @@ namespace Gecko
 			catch (const std::filesystem::filesystem_error& Error)
 			{
 				LoggertAngelscript.error(FromStr(std::format("Couldn't read the folder of {}: {}", (const char*)Script.Id.c_str(), Error.what())));
+			}
+		}
+		else if (IsPluginScript(Script.ScriptPath))
+		{
+			std::vector<std::filesystem::path> SearchFolders = ImportFolders();
+			SearchFolders.insert(SearchFolders.begin(), Script.ScriptPath.parent_path());
+			std::vector<std::u8string> Names = { Script.ScriptPath.filename().u8string() };
+			for (size_t Idx = 0; Idx < Names.size(); Idx++)
+			{
+				std::u8string Name = Names[Idx];
+				auto Folder = std::find_if(SearchFolders.begin(), SearchFolders.end(), [&Name](const std::filesystem::path& Path)
+				{
+					std::error_code Error;
+					return std::filesystem::is_regular_file(Path / Name, Error);
+				});
+				if (Folder == SearchFolders.end())
+				{
+					LoggertAngelscript.error(LogFormat("[{}] {} wasn't found next to the plugin, in {} or in {}", (const char*)Script.Id.c_str(), (const char*)Name.c_str(), (const char*)UserScriptsPath.u8string().c_str(), (const char*)ApplicationScriptsPath.u8string().c_str()));
+					continue;
+				}
+
+				std::u8string Code = ReadWholeFile(*Folder / Name);
+				Files.emplace_back(Name, Code);
+
+				PluginManifest Ignored;
+				std::vector<std::string> Includes;
+				Preprocess(Code, {}, Idx == 0 ? &Script.Manifest : &Ignored, &Includes);
+				for (const std::string& Include : Includes)
+				{
+					std::u8string Normal = NormalizeScriptPath(Include);
+					if (std::find(Names.begin(), Names.end(), Normal) == Names.end()) Names.push_back(Normal);
+				}
 			}
 		}
 		else
@@ -1232,15 +1443,27 @@ namespace Gecko
 			Script.SourceCodes.push_back(Code);
 		}
 
-		for (const std::string& Import : Script.Manifest.Imports)
+		std::vector<std::string> Imports = Script.Manifest.Imports;
+		bool HasCompatibility = IsPluginScript(Script.ScriptPath) and std::any_of(Files.begin(), Files.end(), [](const auto& File) { return File.first == CompatibilityScript; });
+		if (!HasCompatibility and !IsListed(Imports, CompatibilityScript)) Imports.push_back((const char*)CompatibilityScript.c_str());
+
+		for (const std::string& Import : Imports)
 		{
 			std::u8string Normal = NormalizeScriptPath(Import);
-			std::filesystem::path Path = Folders::Ensure(ImportsPath) / std::filesystem::path(Normal);
-			if (!std::filesystem::is_regular_file(Path))
+			std::error_code Error;
+			std::filesystem::path Path;
+			for (const std::filesystem::path& Folder : ImportFolders())
 			{
-				LoggertAngelscript.error(FromStr(std::format("[{}] Import {} wasn't found in {}", (const char*)Script.Id.c_str(), Import, (const char*)ImportsPath.u8string().c_str())));
+				Path = Folder / std::filesystem::path(Normal);
+				if (std::filesystem::is_regular_file(Path, Error)) break;
+			}
+			if (!std::filesystem::is_regular_file(Path, Error))
+			{
+				if (Normal == CompatibilityScript) continue;
+				LoggertAngelscript.error(FromStr(std::format("[{}] Import {} wasn't found in {} or {}", (const char*)Script.Id.c_str(), Import, (const char*)UserScriptsPath.u8string().c_str(), (const char*)ApplicationScriptsPath.u8string().c_str())));
 				continue;
 			}
+			LoggertAngelscript.verbose(FromStr(std::format("[{}] Importing {}", (const char*)Script.Id.c_str(), (const char*)Path.u8string().c_str())));
 
 			Script.SourceNames.push_back(u8"Imports/" + Normal);
 			Script.SourceCodes.push_back(ReadWholeFile(Path));
@@ -1295,8 +1518,7 @@ namespace Gecko
 	Script* ScriptManager::LoadPlugin(const std::filesystem::path& FilePath, bool FromApplicationFolder, std::string_view Reason)
 	{
 		std::error_code Error;
-		bool IsFolder = std::filesystem::is_directory(FilePath, Error);
-		if (not IsFolder and (not std::filesystem::is_regular_file(FilePath, Error) or FilePath.extension() != ".op")) return nullptr;
+		if (not std::filesystem::exists(FilePath, Error) or not IsPluginPath(FilePath)) return nullptr;
 
 		Script* Target = nullptr;
 		for (auto& Existing : AllScripts())
@@ -1404,8 +1626,10 @@ namespace Gecko
 	std::string ScriptManager::SignatureModeError(const Script& Target) const
 	{
 		std::error_code Error;
-		if (SignatureMode == 0 and !Target.FromApplicationFolder) return "only plugins shipped with TwinkieX load in the Official signature mode";
+		if (Target.FromApplicationFolder) return {};
+		if (SignatureMode == 0) return "only plugins shipped with TwinkieX load in the Official signature mode";
 		if (SignatureMode == 1 and std::filesystem::is_directory(Target.ScriptPath, Error)) return "plugin folders only load in the Developer signature mode";
+		if (SignatureMode == 1 and IsPluginScript(Target.ScriptPath)) return "scripts only load in the Developer signature mode";
 		return {};
 	}
 

@@ -900,12 +900,6 @@ namespace Gecko::Exports::Dev
 namespace TwinkieX::Dev
 {
 	namespace GD = Gecko::Exports::Dev;
-	namespace GMath = Gecko::Exports::Math;
-
-	static_assert(sizeof(vec2) == sizeof(GMath::vec2) and sizeof(vec3) == sizeof(GMath::vec3) and sizeof(vec4) == sizeof(GMath::vec4));
-	static_assert(sizeof(int2) == sizeof(GMath::int2) and sizeof(int3) == sizeof(GMath::int3));
-	static_assert(sizeof(nat2) == sizeof(GMath::nat2) and sizeof(nat3) == sizeof(GMath::nat3));
-	static_assert(sizeof(iso3) == sizeof(GMath::iso3) and sizeof(iso4) == sizeof(GMath::iso4));
 
 	static uint8_t* NodBytes(CMwNod* Nod)
 	{

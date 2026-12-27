@@ -7,6 +7,7 @@
 #include <angelscript/sdk/add_on/scripthelper/scripthelper.h>
 #include <angelscript/sdk/add_on/scriptdictionary/scriptdictionary.h>
 #include <Gecko/Exports/Json/ExportJson.h>
+#include <Gecko/Exports/Trackmania/GameEnums.h>
 #include <ModuleApi/Global.h>
 #include <ModuleApi/Coroutines.h>
 #include <Modules/IModule.h>
@@ -212,7 +213,7 @@ namespace Gecko::Exports::Global
 	with    void UnregisterLoadCallback(uint id)
 	being   function
 	declare full
-	games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
+	games   TMCN, TMU, ESWC, TMO, TMS, TM1
 	since   v1.0.0
 	!CompatMeta
 	*/
@@ -276,13 +277,16 @@ namespace Gecko::Exports::Global
 		if (Type->GetFlags() & asOBJ_ENUM)
 		{
 			int Value = *(const int*)Ref;
+			const char* Match = nullptr;
 			for (asUINT i = 0; i < Type->GetEnumValueCount(); i++)
 			{
 				asINT64 EnumValue = 0;
 				const char* Name = Type->GetEnumValueByIndex(i, &EnumValue);
-				if (EnumValue == Value) return Name;
+				if (EnumValue != Value) continue;
+				if (Match and Gecko::Exports::Trackmania::GameEnums::IsGameEnum(Type)) return std::to_string(Value);
+				if (not Match) Match = Name;
 			}
-			return std::to_string(Value);
+			return Match ? Match : std::to_string(Value);
 		}
 
 		void* Object = (TypeId & asTYPEID_OBJHANDLE) ? *(void**)Ref : Ref;
@@ -960,6 +964,13 @@ namespace Gecko::Exports::Global
 		!CompatMeta
 		*/
 		RegisterStdString(Engine);
+#ifdef X64
+		Engine->RegisterTypedef("IntPtr", "uint64");
+		Engine->RegisterTypedef("IntSize", "uint64");
+#else
+		Engine->RegisterTypedef("IntPtr", "uint");
+		Engine->RegisterTypedef("IntSize", "uint");
+#endif
 		/*
 		!CompatMeta
 		for     Global

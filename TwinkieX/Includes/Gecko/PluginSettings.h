@@ -53,6 +53,7 @@ namespace Gecko
 		std::string Name;
 		std::string Description;
 		std::string Category;
+		std::string GroupHeading;
 		std::vector<std::string> Aliases;
 
 		SettingType Type = SettingType::Unknown;

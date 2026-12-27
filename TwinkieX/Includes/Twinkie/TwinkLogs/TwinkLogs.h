@@ -24,7 +24,7 @@ private:
 	void Clear();
 	void PullFromLoggerts();
 	void Render();
-	void UpdateLogFileLoc(std::filesystem::path& Loc);
+	void OpenLogFile(const std::filesystem::path& Folder, const std::filesystem::path& PreviousFolder);
 
 public:
 	// Whether the Logs window is open. The logs are still written to the log file while it's closed.

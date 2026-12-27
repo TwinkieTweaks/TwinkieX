@@ -9,11 +9,6 @@ constexpr bool IsMemberClassAdjacent(CMwMemberInfo* Member);
 namespace Gecko::Exports::Trackmania 
 {
 	extern std::unordered_map<uint32_t, CMwClassInfo*> ClassIDToInfo;
-
-#ifdef X64
-	extern std::unordered_map<uint32_t, CMwEnumInfo*> EnumIDToInfo;
-	extern std::unordered_map<std::string, CMwEnumInfo*> EnumNameToInfo;
-#endif
 }
 
 // Contains info about a nod. This info is used whenever a nod is right-clicked and a popup shows up
@@ -133,8 +128,8 @@ public:
 	void RenderNodInfoClassInfo(CMwClassInfo* ClassInfo);
 	void RenderNodInfoMemberInfo();
 	void RenderProcCall(CMwNod* Nod, CMwMemberInfoProc* Proc, const std::vector<CMwMemberInfoProc::Param>& Params);
-	void RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Element, const std::string& Label, bool ReadOnly);
-	void RenderValueArray(CMwMemberInfo::EType Type, uint8_t* Ptr, uint32_t Count, uint32_t Stride, const std::string& ElementName, bool ReadOnly);
+	void RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Element, const std::string& Label, bool ReadOnly, CMwMemberInfo* MemberInfo);
+	void RenderValueArray(CMwMemberInfo::EType Type, uint8_t* Ptr, uint32_t Count, uint32_t Stride, const std::string& ElementName, bool ReadOnly, CMwMemberInfo* MemberInfo);
 	std::optional<std::string> FormatValue(CMwMemberInfo::EType Type, const uint8_t* Value, CMwMemberInfo* MemberInfo);
 	bool RenderReadOnlyMember(CMwNod* Nod, CMwMemberInfo* MemberInfo, const std::string& FancyMemberName, const std::string& NodName, CMwClassInfo* ClassInfo, bool IsNodImpersistent, bool& IgnoreRightClicks);
 

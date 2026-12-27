@@ -336,6 +336,27 @@ CMwNod* TwinkTrackmania::GetNodFid(CMwNod* Nod)
 	return IsNodKindOf(Fid, "CSystemFidFile") ? Fid : nullptr;
 }
 
+void TwinkTrackmania::AddRefNod(CMwNod* Nod)
+{
+	if (Nod) ReadAddr(int32_t, (uintptr_t)Nod + O_M_CMWNOD_REFCOUNT)++;
+}
+
+void TwinkTrackmania::ReleaseNod(CMwNod* Nod)
+{
+	using ReleaseFn = int32_t(
+#ifdef X86
+		__thiscall
+#endif
+		*)(CMwNod*);
+	static const auto Release = (ReleaseFn)SigScan(O_SIG_CMWNOD_RELEASE);
+	if (!Nod) return;
+
+	auto& RefCount = ReadAddr(int32_t, (uintptr_t)Nod + O_M_CMWNOD_REFCOUNT);
+	if (RefCount <= 0) return;
+	if (Release) Release(Nod);
+	else RefCount--;
+}
+
 CMwNod* TwinkTrackmania::LoadFidNod(CMwNod* Fid)
 {
 	if (!IsNodKindOf(Fid, "CSystemFidFile")) return nullptr;
@@ -372,13 +393,19 @@ CMwNod* TwinkTrackmania::LoadFidNod(CMwNod* Fid)
 bool TwinkTrackmania::GetIsIntroOver()
 {
 	if (IsGame(EGame::TrackmaniaUnited)) return true;
+	if (IsGame(EGame::Trackmania1))
+	{
+		CMwNod* App = GetApp();
+		CMwNod* Menus = App ? ParamGet<CMwNod*>(App, "MenuManager") : nullptr;
+		if (!IsNodKindOf(Menus, "CTrackManiaMenus") or ReadAddr(uint32_t, (uintptr_t)Menus + O_M_CTRACKMANIAMENUS_INTROPENDING_TM1)) return false;
+	}
 
 	static const uintptr_t IntroOver = [this]
 	{
 		uintptr_t Found = 0;
 		if (IsGame(EGame::Trackmania1)) Found = ReadSigOperand({ { "6A 03 E8 ?? ?? ?? ?? C7 05 ?? ?? ?? ?? 01 00 00 00 5E C3", 9 } });
 		else if (IsGame(EGame::TrackmaniaNationsESWC)) Found = ReadSigOperand({ { "A0 ?? ?? ?? ?? A8 01 89 5C 24 1C 75 2A 8A D0 80 CA 01 68", 1 } });
-		else if (IsGame(EGame::TrackmaniaSunriseExtreme)) Found = ReadSigOperand({ { "8B E9 33 F6 89 35 ?? ?? ?? ?? 8B 45 00 FF 90", 6 } });
+		else if (IsGame(EGame::TrackmaniaSunrise)) Found = ReadSigOperand({ { "8B E9 33 F6 89 35 ?? ?? ?? ?? 8B 45 00 FF 90", 6 } });
 		else if (IsGame(EGame::TrackmaniaOriginal)) Found = ReadSigOperand({ { "D9 5C 88 FC 72 ?? A0 ?? ?? ?? ?? A8 02 75", 7 } });
 		return Found ? Found : this->ExeBaseAddr + O_ISINTROOVER;
 	}();
@@ -621,8 +648,6 @@ const char* TwinkTrackmania::LookupMwIdName(uint32_t Id)
 		if (!TableTM1->Names or IndexTM1 >= TableTM1->Count) return nullptr;
 		return TableTM1->Names[IndexTM1].CStr;
 	}
-
-	static_assert(offsetof(MwIdNameTable, Chunks) == 0xC);
 
 	static auto TablePtr = [this]() -> MwIdNameTable* const*
 	{

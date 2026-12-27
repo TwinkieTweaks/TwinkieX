@@ -32,6 +32,7 @@ public:
 
 	// Self-explanatory
 	std::filesystem::path DocumentsFolderPath;
+	std::filesystem::path GameFolderPath;
 
 	MH_STATUS MinHookStatus = MH_UNKNOWN;
 

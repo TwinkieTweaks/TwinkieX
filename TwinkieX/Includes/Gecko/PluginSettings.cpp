@@ -563,7 +563,7 @@ namespace Gecko
 		return Function;
 	}
 
-	static std::optional<SettingCondition> ResolveCondition(asIScriptModule* Module, const std::string& Namespace, std::string_view Text, std::string& Error)
+	static std::optional<SettingCondition> ResolveCondition(asIScriptModule* Module, asIScriptObject* Object, const std::string& Namespace, std::string_view Text, std::string& Error)
 	{
 		SettingCondition Condition;
 
@@ -583,7 +583,15 @@ namespace Gecko
 			return std::nullopt;
 		}
 
-		if (ValueName.empty())
+		int TypeId = 0;
+		for (asUINT Idx = 0; Object && Idx < Object->GetPropertyCount() && !Condition.Variable; Idx++)
+		{
+			if (Name != Object->GetPropertyName(Idx)) continue;
+			TypeId = Object->GetPropertyTypeId(Idx);
+			Condition.Variable = Object->GetAddressOfProperty(Idx);
+		}
+
+		if (!Condition.Variable && ValueName.empty())
 		{
 			if (asIScriptFunction* Function = FindFunction(Module, Namespace, Name))
 			{
@@ -597,17 +605,19 @@ namespace Gecko
 			}
 		}
 
-		int Index = Module->GetGlobalVarIndexByName(Namespace.empty() ? Name.c_str() : (Namespace + "::" + Name).c_str());
-		if (Index < 0 && !Namespace.empty()) Index = Module->GetGlobalVarIndexByName(Name.c_str());
-		if (Index < 0)
+		if (!Condition.Variable)
 		{
-			Error = std::format("{} isn't a function or a global variable", Name);
-			return std::nullopt;
-		}
+			int Index = Module->GetGlobalVarIndexByName(Namespace.empty() ? Name.c_str() : (Namespace + "::" + Name).c_str());
+			if (Index < 0 && !Namespace.empty()) Index = Module->GetGlobalVarIndexByName(Name.c_str());
+			if (Index < 0)
+			{
+				Error = std::format("{} isn't a function or a global variable", Name);
+				return std::nullopt;
+			}
 
-		int TypeId = 0;
-		Module->GetGlobalVar((asUINT)Index, nullptr, nullptr, &TypeId);
-		Condition.Variable = Module->GetAddressOfGlobalVar((asUINT)Index);
+			Module->GetGlobalVar((asUINT)Index, nullptr, nullptr, &TypeId);
+			Condition.Variable = Module->GetAddressOfGlobalVar((asUINT)Index);
+		}
 
 		if (ValueName.empty())
 		{
@@ -644,6 +654,96 @@ namespace Gecko
 		return Flag;
 	}
 
+	struct SettingMetadata
+	{
+		std::optional<ParsedMetadata> Setting;
+		std::vector<std::string> Aliases;
+	};
+
+	static SettingMetadata ReadSettingMetadata(const std::vector<std::string>& Metadata)
+	{
+		SettingMetadata Result;
+		for (const std::string& Entry : Metadata)
+		{
+			ParsedMetadata Parsed = ParseMetadata(Entry);
+			if (EqualsNoCase(Parsed.Kind, "Setting"))
+			{
+				Result.Setting = std::move(Parsed);
+			}
+			else if (EqualsNoCase(Parsed.Kind, "SettingAlias"))
+			{
+				const std::optional<std::string>* AliasKey = Parsed.Find("key");
+				if (AliasKey && *AliasKey && !(*AliasKey)->empty()) Result.Aliases.push_back(**AliasKey);
+			}
+		}
+		return Result;
+	}
+
+	static void SetSettingType(PluginSetting& Setting, asIScriptEngine* Engine, int TypeId)
+	{
+		Setting.TypeId = TypeId;
+		Setting.Type = TypeFromId(Engine, TypeId, Setting.EnumType);
+		const char* TypeDeclaration = Engine->GetTypeDeclaration(TypeId, true);
+		Setting.TypeName = TypeDeclaration ? TypeDeclaration : "";
+		if (Setting.Type == SettingType::Int8 || Setting.Type == SettingType::Int16 || Setting.Type == SettingType::Int32) Setting.TypeName = "int";
+		if (Setting.Type == SettingType::Uint8 || Setting.Type == SettingType::Uint16 || Setting.Type == SettingType::Uint32) Setting.TypeName = "uint";
+	}
+
+	static void StoreSettingDefault(PluginSetting& Setting)
+	{
+		if (Setting.Type == SettingType::String)
+		{
+			Setting.DefaultString = *(const std::string*)Setting.Address;
+			return;
+		}
+		const uint8_t* Bytes = (const uint8_t*)Setting.Address;
+		Setting.Default.assign(Bytes, Bytes + ValueSize(Setting.Type));
+	}
+
+	static void ApplySettingAttributes(PluginSetting& Setting, const ParsedMetadata& Metadata, asIScriptModule* Module, asIScriptObject* Object, const std::function<void(std::string_view, std::string_view)>& Warn)
+	{
+		for (const auto& [AttributeKey, Value] : Metadata.Attributes)
+		{
+			std::string_view Text = Value ? std::string_view(*Value) : std::string_view();
+			std::string Error;
+
+			auto ReadNumber = [&](std::optional<double>& Out)
+			{
+				double Number = 0.0;
+				if (ParseNumber(Text, Number)) Out = Number;
+				else Error = std::format("{} isn't a number", Text);
+			};
+			auto ReadCondition = [&](std::optional<SettingCondition>& Out)
+			{
+				Out = ResolveCondition(Module, Object, Setting.Namespace, Text, Error);
+			};
+			auto ReadCallback = [&](asIScriptFunction*& Out)
+			{
+				Out = FindCallback(Module, Setting.Namespace, Text, Error);
+			};
+
+			if (EqualsNoCase(AttributeKey, "name")) Setting.Name = Text;
+			else if (EqualsNoCase(AttributeKey, "description")) Setting.Description = Text;
+			else if (EqualsNoCase(AttributeKey, "category")) Setting.Category = Text;
+			else if (EqualsNoCase(AttributeKey, "hidden")) Setting.Hidden = AttributeFlag(Value);
+			else if (EqualsNoCase(AttributeKey, "drag")) Setting.Drag = AttributeFlag(Value);
+			else if (EqualsNoCase(AttributeKey, "color")) Setting.Color = AttributeFlag(Value);
+			else if (EqualsNoCase(AttributeKey, "multiline")) Setting.Multiline = AttributeFlag(Value);
+			else if (EqualsNoCase(AttributeKey, "password")) Setting.Password = AttributeFlag(Value);
+			else if (EqualsNoCase(AttributeKey, "min")) ReadNumber(Setting.Min);
+			else if (EqualsNoCase(AttributeKey, "max")) ReadNumber(Setting.Max);
+			else if (EqualsNoCase(AttributeKey, "step")) ReadNumber(Setting.Step);
+			else if (EqualsNoCase(AttributeKey, "if")) ReadCondition(Setting.If);
+			else if (EqualsNoCase(AttributeKey, "enableif")) ReadCondition(Setting.EnableIf);
+			else if (EqualsNoCase(AttributeKey, "onchange")) ReadCallback(Setting.OnChange);
+			else if (EqualsNoCase(AttributeKey, "beforerender")) ReadCallback(Setting.BeforeRender);
+			else if (EqualsNoCase(AttributeKey, "afterrender")) ReadCallback(Setting.AfterRender);
+			else Error = "unknown attribute";
+
+			if (!Error.empty()) Warn(Setting.Key(), std::format("{}: {}", AttributeKey, Error));
+		}
+	}
+
 	void CollectSettings(Script& Owner, asIScriptModule* Module, CScriptBuilder& Builder)
 	{
 		Owner.Settings.clear();
@@ -659,25 +759,8 @@ namespace Gecko
 
 		for (asUINT VarIdx = 0; VarIdx < Module->GetGlobalVarCount(); VarIdx++)
 		{
-			std::vector<std::string> Metadata = Builder.GetMetadataForVar((int)VarIdx);
-			if (Metadata.empty()) continue;
-
-			std::optional<ParsedMetadata> SettingMetadata;
-			std::vector<std::string> Aliases;
-			for (const std::string& Entry : Metadata)
-			{
-				ParsedMetadata Parsed = ParseMetadata(Entry);
-				if (EqualsNoCase(Parsed.Kind, "Setting"))
-				{
-					SettingMetadata = std::move(Parsed);
-				}
-				else if (EqualsNoCase(Parsed.Kind, "SettingAlias"))
-				{
-					const std::optional<std::string>* AliasKey = Parsed.Find("key");
-					if (AliasKey && *AliasKey && !(*AliasKey)->empty()) Aliases.push_back(**AliasKey);
-				}
-			}
-			if (!SettingMetadata) continue;
+			SettingMetadata Metadata = ReadSettingMetadata(Builder.GetMetadataForVar((int)VarIdx));
+			if (!Metadata.Setting) continue;
 
 			const char* VarName = nullptr;
 			const char* VarNamespace = nullptr;
@@ -690,13 +773,8 @@ namespace Gecko
 			Setting->Namespace = VarNamespace ? VarNamespace : "";
 			Setting->VarName = VarName ? VarName : "";
 			Setting->Name = Setting->VarName;
-			Setting->Aliases = std::move(Aliases);
-			Setting->TypeId = TypeId;
-			Setting->Type = TypeFromId(Engine, TypeId, Setting->EnumType);
-			const char* TypeDeclaration = Engine->GetTypeDeclaration(TypeId, true);
-			Setting->TypeName = TypeDeclaration ? TypeDeclaration : "";
-			if (Setting->Type == SettingType::Int8 || Setting->Type == SettingType::Int16 || Setting->Type == SettingType::Int32) Setting->TypeName = "int";
-			if (Setting->Type == SettingType::Uint8 || Setting->Type == SettingType::Uint16 || Setting->Type == SettingType::Uint32) Setting->TypeName = "uint";
+			Setting->Aliases = std::move(Metadata.Aliases);
+			SetSettingType(*Setting, Engine, TypeId);
 			Setting->Address = Module->GetAddressOfGlobalVar(VarIdx);
 
 			if (IsConst || !Setting->Address)
@@ -704,64 +782,61 @@ namespace Gecko
 				Warn(Setting->Key(), "a constant can't be a setting");
 				continue;
 			}
-			if (Setting->Type == SettingType::Unknown)
+
+			asITypeInfo* ClassType = Setting->Type == SettingType::Unknown && !(TypeId & asTYPEID_OBJHANDLE) && (TypeId & asTYPEID_SCRIPTOBJECT) ? Engine->GetTypeInfoById(TypeId) : nullptr;
+			if (Setting->Type == SettingType::Unknown && !ClassType)
 			{
 				Warn(Setting->Key(), std::format("settings of type {} aren't supported", Setting->TypeName));
 				continue;
 			}
 
-			for (const auto& [AttributeKey, Value] : SettingMetadata->Attributes)
+			ApplySettingAttributes(*Setting, *Metadata.Setting, Module, nullptr, Warn);
+			if (!ClassType)
 			{
-				std::string_view Text = Value ? std::string_view(*Value) : std::string_view();
-				std::string Error;
-
-				auto ReadNumber = [&](std::optional<double>& Out)
-				{
-					double Number = 0.0;
-					if (ParseNumber(Text, Number)) Out = Number;
-					else Error = std::format("{} isn't a number", Text);
-				};
-				auto ReadCondition = [&](std::optional<SettingCondition>& Out)
-				{
-					Out = ResolveCondition(Module, Setting->Namespace, Text, Error);
-				};
-				auto ReadCallback = [&](asIScriptFunction*& Out)
-				{
-					Out = FindCallback(Module, Setting->Namespace, Text, Error);
-				};
-
-				if (EqualsNoCase(AttributeKey, "name")) Setting->Name = Text;
-				else if (EqualsNoCase(AttributeKey, "description")) Setting->Description = Text;
-				else if (EqualsNoCase(AttributeKey, "category")) Setting->Category = Text;
-				else if (EqualsNoCase(AttributeKey, "hidden")) Setting->Hidden = AttributeFlag(Value);
-				else if (EqualsNoCase(AttributeKey, "drag")) Setting->Drag = AttributeFlag(Value);
-				else if (EqualsNoCase(AttributeKey, "color")) Setting->Color = AttributeFlag(Value);
-				else if (EqualsNoCase(AttributeKey, "multiline")) Setting->Multiline = AttributeFlag(Value);
-				else if (EqualsNoCase(AttributeKey, "password")) Setting->Password = AttributeFlag(Value);
-				else if (EqualsNoCase(AttributeKey, "min")) ReadNumber(Setting->Min);
-				else if (EqualsNoCase(AttributeKey, "max")) ReadNumber(Setting->Max);
-				else if (EqualsNoCase(AttributeKey, "step")) ReadNumber(Setting->Step);
-				else if (EqualsNoCase(AttributeKey, "if")) ReadCondition(Setting->If);
-				else if (EqualsNoCase(AttributeKey, "enableif")) ReadCondition(Setting->EnableIf);
-				else if (EqualsNoCase(AttributeKey, "onchange")) ReadCallback(Setting->OnChange);
-				else if (EqualsNoCase(AttributeKey, "beforerender")) ReadCallback(Setting->BeforeRender);
-				else if (EqualsNoCase(AttributeKey, "afterrender")) ReadCallback(Setting->AfterRender);
-				else Error = "unknown attribute";
-
-				if (!Error.empty()) Warn(Setting->Key(), std::format("{}: {}", AttributeKey, Error));
+				StoreSettingDefault(*Setting);
+				Owner.Settings.push_back(std::move(Setting));
+				continue;
 			}
 
-			if (Setting->Type == SettingType::String)
+			asIScriptObject* Object = (asIScriptObject*)Setting->Address;
+			bool HasMembers = false;
+			bool HasHeading = false;
+			for (asUINT PropertyIdx = 0; PropertyIdx < Object->GetPropertyCount(); PropertyIdx++)
 			{
-				Setting->DefaultString = *(const std::string*)Setting->Address;
-			}
-			else
-			{
-				const uint8_t* Bytes = (const uint8_t*)Setting->Address;
-				Setting->Default.assign(Bytes, Bytes + ValueSize(Setting->Type));
-			}
+				SettingMetadata MemberMetadata = ReadSettingMetadata(Builder.GetMetadataForTypeProperty(TypeId, (int)PropertyIdx));
+				if (!MemberMetadata.Setting) continue;
+				HasMembers = true;
 
-			Owner.Settings.push_back(std::move(Setting));
+				auto Member = std::make_shared<PluginSetting>();
+				Member->Owner = &Owner;
+				Member->Namespace = Setting->Namespace;
+				Member->Name = Object->GetPropertyName(PropertyIdx);
+				Member->VarName = Setting->VarName + "." + Member->Name;
+				for (const std::string& Alias : Setting->Aliases) Member->Aliases.push_back(Alias + "." + Member->Name);
+				Member->Category = Setting->Category;
+				Member->Hidden = Setting->Hidden;
+				Member->If = Setting->If;
+				Member->EnableIf = Setting->EnableIf;
+				Member->OnChange = Setting->OnChange;
+				SetSettingType(*Member, Engine, Object->GetPropertyTypeId(PropertyIdx));
+				Member->Address = Object->GetAddressOfProperty(PropertyIdx);
+
+				if (Member->Type == SettingType::Unknown || !Member->Address)
+				{
+					Warn(Member->Key(), std::format("settings of type {} aren't supported in a class", Member->TypeName));
+					continue;
+				}
+
+				ApplySettingAttributes(*Member, *MemberMetadata.Setting, Module, Object, Warn);
+				if (!HasHeading && !Member->Hidden)
+				{
+					Member->GroupHeading = Setting->Name;
+					HasHeading = true;
+				}
+				StoreSettingDefault(*Member);
+				Owner.Settings.push_back(std::move(Member));
+			}
+			if (!HasMembers) Warn(Setting->Key(), std::format("{} has no members marked as settings", Setting->TypeName));
 		}
 
 		for (asUINT FunctionIdx = 0; FunctionIdx < Module->GetFunctionCount(); FunctionIdx++)
@@ -1001,6 +1076,7 @@ namespace Gecko
 	{
 		if ((!Setting.Owner && !Setting.ModuleOwner) || !Setting.Address) return false;
 		if (Setting.If && !EvaluateCondition(Setting, *Setting.If)) return false;
+		if (!Setting.GroupHeading.empty()) ImGui::SeparatorText(Setting.GroupHeading.c_str());
 		bool Enabled = !Setting.EnableIf || EvaluateCondition(Setting, *Setting.EnableIf);
 
 		ImGui::PushID(Setting.Address);

@@ -81,20 +81,25 @@ namespace TwinkMenus
 		return nullptr;
 	}
 
-	static bool IsSystemModule(const IModule* Module)
+	static bool HasOwnMenuPlace(const IModule* Module)
 	{
 		std::string_view Id = Module->ID;
-		return Id == "NodExplorerModule" or Id == "PackExplorerModule" or Id == "FidExplorerModule";
+		return Id == "NodExplorerModule" or Id == "PackExplorerModule" or Id == "FidExplorerModule" or Id == "AboutModule";
 	}
 
-	static void OpenFolder(const std::filesystem::path& Folder)
+	void OpenFolder(const std::filesystem::path& Folder)
 	{
 		std::error_code Error;
 		std::filesystem::create_directories(Folder, Error);
 		ShellExecuteW(nullptr, L"open", Folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 	}
 
-	static std::filesystem::path GameFolder()
+	void OpenUrl(const char* Url)
+	{
+		ShellExecuteA(nullptr, "open", Url, nullptr, nullptr, SW_SHOWNORMAL);
+	}
+
+	std::filesystem::path GameFolder()
 	{
 		wchar_t ExePath[MAX_PATH] = {};
 		GetModuleFileNameW(nullptr, ExePath, MAX_PATH);
@@ -226,26 +231,18 @@ namespace TwinkMenus
 		s_LoadCandidatesScanned = ImGui::GetTime();
 		s_LoadCandidates.clear();
 
-		std::error_code Error;
-		for (bool FromApplicationFolder : { true, false })
+		for (const Gecko::PluginFile& File : Manager().FindPluginFiles())
 		{
-			const std::filesystem::path& Folder = FromApplicationFolder ? Manager().ApplicationScriptsPath : Manager().UserScriptsPath;
-			if (not FromApplicationFolder) Folders::Ensure(Folder);
-			for (const auto& File : std::filesystem::directory_iterator(Folder, Error))
+			const Script* Known = nullptr;
+			for (const Script& Plugin : Manager().AllScripts())
 			{
-				if (not File.is_directory() and File.path().extension() != ".op") continue;
-
-				const Script* Known = nullptr;
-				for (const Script& Plugin : Manager().AllScripts())
-				{
-					std::error_code SameError;
-					if (std::filesystem::equivalent(Plugin.ScriptPath, File.path(), SameError)) Known = &Plugin;
-				}
-				if (Known and IsLoaded(*Known)) continue;
-
-				LoadCandidate Candidate{ File.path(), FromApplicationFolder, Known ? Str(Known->DisplayName) : Str(File.path().filename().u8string()), Known ? Known->LoadError : std::string() };
-				s_LoadCandidates.push_back(std::move(Candidate));
+				std::error_code Error;
+				if (std::filesystem::equivalent(Plugin.ScriptPath, File.Path, Error)) Known = &Plugin;
 			}
+			if (Known and IsLoaded(*Known)) continue;
+
+			LoadCandidate Candidate{ File.Path, File.FromApplicationFolder, Known ? Str(Known->DisplayName) : Str(File.Path.filename().u8string()), Known ? Known->LoadError : std::string() };
+			s_LoadCandidates.push_back(std::move(Candidate));
 		}
 		return s_LoadCandidates;
 	}
@@ -267,13 +264,14 @@ namespace TwinkMenus
 	{
 		using namespace ImGui;
 		TwinkUi& Ui = *TwinkUiState::UiMgr;
-		if (not BeginMenu("\\$f0fTwinkie##Twinkie")) return;
+		if (not BeginMenu("\\$f0f" ICON_FK_PUZZLE_PIECE " Twinkie##Twinkie")) return;
 
 		if (MenuItem(ICON_FK_COG " Settings", nullptr, Ui.ShowSettings)) Ui.ShowSettings = not Ui.ShowSettings;
 		if (MenuItem(ICON_FK_COMMENT " Log", nullptr, Ui.Logger.Visible)) Ui.Logger.Visible = not Ui.Logger.Visible;
 
 		if (MenuItem("\\$fc3" ICON_FK_FOLDER "\\$g Open user folder")) OpenFolder(gTwinkie.DocumentsFolderPath / "TwinkieX");
-		if (MenuItem("\\$fc3" ICON_FK_FOLDER "\\$g Open plugins folder")) OpenFolder(Manager().UserScriptsPath);
+		if (MenuItem("\\$fc3" ICON_FK_FOLDER "\\$g Open plugins folder")) OpenFolder(Manager().UserPluginsPath);
+		if (MenuItem("\\$fc3" ICON_FK_FOLDER "\\$g Open scripts folder")) OpenFolder(Manager().UserScriptsPath);
 		std::filesystem::path ExtractFolder = Fids::GetFolderPath(Fids::GetRootFolder(Fids::Root::User));
 		if (MenuItem("\\$fc3" ICON_FK_FOLDER "\\$g Open extract folder", nullptr, false, not ExtractFolder.empty())) OpenFolder(ExtractFolder);
 		SetItemTooltip("Where Fid Explorer and Pack Explorer extract files to");
@@ -283,8 +281,8 @@ namespace TwinkMenus
 		{
 			int64_t Mode = Options().SignatureMode;
 			if (MenuItem("\\$3cf" ICON_FK_CIRCLE "\\$g Official \\$999(Only plugins shipped with TwinkieX)", nullptr, Mode == 0)) SetSignatureMode(0);
-			if (MenuItem("\\$39f" ICON_FK_CIRCLE "\\$g Regular \\$999(Plugin archives, no plugin folders)", nullptr, Mode == 1)) SetSignatureMode(1);
-			if (MenuItem("\\$f4b" ICON_FK_WRENCH "\\$g Developer \\$999(All plugins, plugin folders too)", nullptr, Mode == 2)) SetSignatureMode(2);
+			if (MenuItem("\\$39f" ICON_FK_CIRCLE "\\$g Regular \\$999(Plugin archives, no plugin folders or scripts)", nullptr, Mode == 1)) SetSignatureMode(1);
+			if (MenuItem("\\$f4b" ICON_FK_WRENCH "\\$g Developer \\$999(All plugins, plugin folders and scripts too)", nullptr, Mode == 2)) SetSignatureMode(2);
 			ImGui::EndMenu();
 		}
 
@@ -302,7 +300,7 @@ namespace TwinkMenus
 
 		for (IModule* Module : TwinkUiState::UiMgr->Modules)
 		{
-			if (not Module->Enabled or IsSystemModule(Module)) continue;
+			if (not Module->Enabled or HasOwnMenuPlace(Module)) continue;
 			IModule* Previous = TwinkModules::SetCurrent(Module);
 			Module->RenderMenu();
 			TwinkModules::SetCurrent(Previous);
@@ -402,6 +400,17 @@ namespace TwinkMenus
 			}
 		});
 
+		if (BeginMenu("\\$5e5" ICON_FK_CHECK_CIRCLE "\\$g Toggle module"))
+		{
+			for (IModule* Module : TwinkUiState::UiMgr->Modules)
+			{
+				PushID(Module);
+				if (MenuItem(Module->Name, nullptr, Module->Enabled)) Module->Enabled = not Module->Enabled;
+				PopID();
+			}
+			ImGui::EndMenu();
+		}
+
 		if (MenuItem(ICON_FK_PUZZLE_PIECE " Load module")) TwinkUiState::UiMgr->PickModule();
 		SetItemTooltip("Loads a .txm module");
 
@@ -490,6 +499,31 @@ namespace TwinkMenus
 				RenderExploreItem(Root.Name, Folder, Folder ? Fids::GetFolderPath(Folder) : std::filesystem::path());
 			}
 			ImGui::EndMenu();
+		}
+
+		ImGui::EndMenu();
+	}
+
+	void RenderHelpMenu()
+	{
+		using namespace ImGui;
+		if (not BeginMenu(ICON_FK_QUESTION_CIRCLE " Help##Twinkie")) return;
+
+		if (MenuItem(ICON_FK_GITHUB " TwinkieX on GitHub")) OpenUrl(GithubUrl);
+		if (MenuItem(ICON_FK_DISCORD_ALT " Join Discord")) OpenUrl(DiscordUrl);
+		if (MenuItem(ICON_FK_BUG " Report a bug")) OpenUrl(ReportBugUrl);
+
+		Separator();
+
+		if (MenuItem("Openplanet documentation")) OpenUrl(OpenplanetDocsUrl);
+		if (MenuItem("Compatibility with Openplanet")) OpenUrl(CompatibilityUrl);
+
+		if (IModule* Module = FindModule("AboutModule"))
+		{
+			Separator();
+			IModule* Previous = TwinkModules::SetCurrent(Module);
+			Module->RenderMenu();
+			TwinkModules::SetCurrent(Previous);
 		}
 
 		ImGui::EndMenu();

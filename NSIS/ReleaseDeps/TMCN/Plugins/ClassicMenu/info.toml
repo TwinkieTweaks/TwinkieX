@@ -1,0 +1,10 @@
+[meta]
+name = "Classic Menu"
+author = "Openplanet & TwinkieTweaks"
+category = "Utilities"
+
+[game]
+supported_games = [ "TMCN" ]
+
+[script]
+imports = [ "EditorAccess.as" ]

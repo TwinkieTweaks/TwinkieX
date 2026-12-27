@@ -3,8 +3,9 @@
 #include <Gecko/LiveCount.h>
 #include "pch.h"
 #include "Version.h"
-
-DWORD WINAPI HttpThread(LPVOID lpParameter);
+#include <atomic>
+#include <fstream>
+#include <memory>
 
 namespace Gecko::Exports
 {
@@ -14,14 +15,6 @@ namespace Gecko::Exports
         void Registrar(asIScriptEngine*);
     }
 }
-
-struct HttpDownUpInfo
-{
-    size_t DownloadedBytes = 0;
-    size_t BytesToBeDownloaded = 0;
-    size_t UploadedBytes = 0;
-    size_t BytesToBeUploaded = 0;
-};
 
 enum class HttpMethod : uint32_t
 {
@@ -33,41 +26,52 @@ enum class HttpMethod : uint32_t
     Patch
 };
 
-bool MakeRawHttpRequest(
-    const std::u8string& Url,
-    const std::u8string& AgentInfo,
-    const std::u8string& Verb,
-    const std::vector<uint8_t>& DataIn,
-    std::vector<uint8_t>& DataOut,
-    std::unordered_map<std::u8string, std::u8string>& ReqHeadersInOut,
-    std::unordered_map<std::u8string, std::u8string>& ResponseHeadersOut,
-    std::u8string& Err,
-    HttpDownUpInfo& DownUpInfo,
-    const std::u8string& ContentType = u8"",
-    const std::u8string& SaveToFilePath = u8"",
-    bool Redirect = true,
-    int* StatusOut = nullptr
-);
+using HttpHeaders = std::unordered_map<std::u8string, std::u8string>;
+
+struct HttpTransfer
+{
+    HttpTransfer() = default;
+    HttpTransfer(const HttpTransfer&) = delete;
+    HttpTransfer& operator=(const HttpTransfer&) = delete;
+
+    std::u8string Url;
+    std::u8string AgentInfo = u8"TwinkieX/" TWINKIEX_VERSION_HTTP;
+    std::u8string Verb = u8"GET";
+    std::vector<uint8_t> DataIn;
+    HttpHeaders RequestHeaders;
+    std::ofstream File;
+    bool Redirect = true;
+
+    std::vector<uint8_t> DataOut;
+    HttpHeaders ResponseHeaders;
+    std::u8string Error;
+    int StatusCode = 0;
+
+    std::atomic<size_t> DownloadedBytes = 0;
+    std::atomic<size_t> BytesToBeDownloaded = 0;
+    std::atomic<size_t> UploadedBytes = 0;
+    std::atomic<size_t> BytesToBeUploaded = 0;
+    std::atomic<bool> Cancelled = false;
+    std::atomic<bool> Done = false;
+};
+
+void StartHttpTransfer(const std::shared_ptr<HttpTransfer>& Transfer);
 
 class HttpRequestAwaitable;
 class CScriptDictionary;
 
-// A non-blocking HTTP/HTTPS request. For a blocking method, use MakeRawHttpRequest.
 class HttpRequest : public Gecko::LiveCount<HttpRequest>
 {
-    bool Done = true;
-    bool Started = false;
-    HttpDownUpInfo DownUpInfo;
-    std::u8string SaveToFilePath;
-    HANDLE RunningThread = NULL;
+    std::shared_ptr<HttpTransfer> Transfer;
+    std::u8string StartError;
     size_t RefCount = 0;
 
     void AddRef();
     void RemoveRef();
+    void StartWith(std::ofstream File);
 
     friend struct Gecko::Exports::GeckoAutoExport;
     friend void Gecko::Exports::Net::Registrar(asIScriptEngine*);
-    friend DWORD WINAPI HttpThread(LPVOID lpParameter);
     friend class HttpRequestAwaitable;
 public:
     std::u8string Url;
@@ -75,13 +79,8 @@ public:
     std::u8string AgentInfo = u8"TwinkieX/" TWINKIEX_VERSION_HTTP " / jailmanguy1[at]gmail.com";
     std::u8string Verb = u8"GET";
     std::vector<uint8_t> DataIn;
-    std::vector<uint8_t> DataOut;
-    std::unordered_map<std::u8string, std::u8string> ReqHeadersInOut;
-    std::unordered_map<std::u8string, std::u8string> ResponseHeadersOut;
-    std::u8string LastErr;
-    std::u8string ContentType;
+    HttpHeaders RequestHeaders;
     bool Redirect = true;
-    int StatusCode = 0;
     CScriptDictionary* Headers = nullptr;
 
     HttpRequest(std::u8string Url) : Url(Url) {}
@@ -89,15 +88,17 @@ public:
 
     ~HttpRequest();
 
-    bool Start(const std::u8string& pUrl = u8"");
-    bool StartToFile(const std::u8string& path);
-    bool Finished();
+    void Start();
+    bool StartToFile(const std::u8string& Path);
+    bool Finished() const;
     bool HasStarted() const;
-
-    size_t ProgressDownload();
-    size_t ProgressDownloadTotal();
-    size_t ProgressUpload();
-    size_t ProgressUploadTotal();
-
     void Cancel();
+
+    const HttpTransfer& Output() const;
+    std::u8string Error() const;
+
+    size_t ProgressDownload() const;
+    size_t ProgressDownloadTotal() const;
+    size_t ProgressUpload() const;
+    size_t ProgressUploadTotal() const;
 };

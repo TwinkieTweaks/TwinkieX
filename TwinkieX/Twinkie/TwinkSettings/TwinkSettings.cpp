@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <Twinkie/TwinkModules/TwinkModules.h>
 #include <Twinkie/TwinkSettings/TwinkSettings.h>
 #include <Twinkie/Twinkie.h>
 #include <Utils/Folders.h>
@@ -496,7 +497,7 @@ namespace TwinkSettings
 	static void RenderScriptEngine(TwinkOptions& Options)
 	{
 		ImGui::Checkbox("Enable developer mode on startup", &Options.DeveloperModeOnStartup);
-		HelpMarker("Starts in the Developer signature mode, which loads plugin folders, shows the Developer menu, and makes Meta::IsDeveloperMode() return true. Otherwise TwinkieX starts in the Regular signature mode. Twinkie > Signature Mode switches right away.");
+		HelpMarker("Starts in the Developer signature mode, which loads plugin folders and scripts, shows the Developer menu, and makes Meta::IsDeveloperMode() return true. Otherwise TwinkieX starts in the Regular signature mode. Twinkie > Signature Mode switches right away.");
 
 		ImGui::Checkbox("Verbose script compilation log", &Options.VerboseCompileLog);
 		HelpMarker("Logs every file that's compiled, and the compiler's information messages.");
@@ -567,10 +568,11 @@ namespace TwinkSettings
 		if (Row.Module)
 		{
 			ImGui::TableNextColumn();
-			ImGui::Text(ICON_FK_HEART " %s", Row.Name.c_str());
-			ImGui::SetItemTooltip("Built into TwinkieX");
+			bool BuiltIn = TwinkModules::IsBuiltIn(Row.Module);
+			ImGui::Text("%s %s", BuiltIn ? "\\$f0f" ICON_FK_PUZZLE_PIECE "\\$z" : ICON_FK_PUZZLE_PIECE, Row.Name.c_str());
+			ImGui::SetItemTooltip(BuiltIn ? "Built into TwinkieX" : "Loaded from a .txm module");
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted("TwinkieX");
+			if (BuiltIn) ImGui::TextUnformatted("TwinkieX");
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted("Module");
 			ImGui::TableNextColumn();
@@ -582,9 +584,10 @@ namespace TwinkSettings
 		Gecko::Script& Plugin = *Manager.Scripts[Row.ScriptIdx];
 		std::error_code Error;
 		bool IsFolder = std::filesystem::is_directory(Plugin.ScriptPath, Error);
+		bool IsScript = Gecko::ScriptManager::IsPluginScript(Plugin.ScriptPath);
 
 		ImGui::TableNextColumn();
-		const char* Icon = Plugin.FromApplicationFolder ? ICON_FK_HEART : IsFolder ? ICON_FK_CODE : ICON_FK_ARCHIVE;
+		const char* Icon = Plugin.FromApplicationFolder ? "\\$f0f" ICON_FK_PUZZLE_PIECE "\\$z" : IsFolder ? ICON_FK_CODE : IsScript ? ICON_FK_FILE_CODE_O : ICON_FK_ARCHIVE;
 		if (Plugin.LoadError.empty()) ImGui::Text("%s %s", Icon, Row.Name.c_str());
 		else ImGui::TextDisabled("%s %s", Icon, Row.Name.c_str());
 		if (not Plugin.LoadError.empty()) ImGui::SetItemTooltip("Not loaded: %s", Plugin.LoadError.c_str());
@@ -628,7 +631,7 @@ namespace TwinkSettings
 		}
 
 		ImGui::TableNextColumn();
-		if (IsFolder and ImGui::SmallButton(ICON_FK_PENCIL)) Gecko::Exports::Meta::OpenInPreferredEditor(Plugin.ScriptPath);
+		if ((IsFolder or IsScript) and ImGui::SmallButton(ICON_FK_PENCIL)) Gecko::Exports::Meta::OpenInPreferredEditor(Plugin.ScriptPath);
 
 		ImGui::PopID();
 	}

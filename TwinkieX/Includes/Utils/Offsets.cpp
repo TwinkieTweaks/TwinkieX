@@ -2,38 +2,21 @@
 #include "pch.h"
 
 #include <Utils/Offsets.h>
+#include <Twinkie/TwinkTrackmania/TwinkTrackmania.h>
 
 DWORD ProtFlags;
-
-#ifdef X86
-static bool ExeHasString(const char* Text)
-{
-    auto Base = (const uint8_t*)GetModuleHandleA(nullptr);
-    auto Dos = (const IMAGE_DOS_HEADER*)Base;
-    auto Nt = (const IMAGE_NT_HEADERS*)(Base + Dos->e_lfanew);
-    const IMAGE_SECTION_HEADER* Section = IMAGE_FIRST_SECTION(Nt);
-    std::string_view Needle(Text, strlen(Text) + 1);
-
-    for (WORD Idx = 0; Idx < Nt->FileHeader.NumberOfSections; Idx++, Section++)
-    {
-        if (!(Section->Characteristics & IMAGE_SCN_CNT_INITIALIZED_DATA)) continue;
-        std::string_view Data((const char*)Base + Section->VirtualAddress, Section->Misc.VirtualSize);
-        if (Data.find(Needle) != std::string_view::npos) return true;
-    }
-    return false;
-}
-#endif
 
 static EGame DetectGame()
 {
 #ifdef X64
     return EGame::TrackmaniaChina;
 #else
-    if (ExeHasString("TmUnited")) return EGame::TrackmaniaUnited;
-    if (ExeHasString("TmNationsESWC")) return EGame::TrackmaniaNationsESWC;
-    if (ExeHasString("TmSunrise")) return EGame::TrackmaniaSunriseExtreme;
-    if (ExeHasString("TmOriginal")) return EGame::TrackmaniaOriginal;
-    if (ExeHasString("TrackManiaFull.TrackMania.gbx")) return EGame::Trackmania1;
+    TwinkTrackmania Exe;
+    if (Exe.SigScan(O_SIG_NEW_CTRACKMANIA_TMU)) return EGame::TrackmaniaUnited;
+    if (Exe.SigScan(O_SIG_NEW_CTRACKMANIA_ESWC)) return EGame::TrackmaniaNationsESWC;
+    if (Exe.SigScan(O_SIG_NEW_CTRACKMANIA_TMS)) return EGame::TrackmaniaSunrise;
+    if (Exe.SigScan(O_SIG_NEW_CTRACKMANIA_TMO)) return EGame::TrackmaniaOriginal;
+    if (Exe.SigScan(O_SIG_NEW_CTRACKMANIA_TM1)) return EGame::Trackmania1;
     return EGame::Unknown;
 #endif
 }
@@ -51,7 +34,6 @@ const char* GetGameName(EGame Game)
     case EGame::Trackmania1: return "TM1";
     case EGame::TrackmaniaOriginal: return "TMO";
     case EGame::TrackmaniaSunrise: return "TMS";
-    case EGame::TrackmaniaSunriseExtreme: return "TMSX";
     case EGame::TrackmaniaNationsESWC: return "ESWC";
     case EGame::TrackmaniaUnited: return "TMU";
     case EGame::TrackmaniaChina: return "TMCN";
@@ -67,7 +49,6 @@ const char* GetGameFullName(EGame Game)
     case EGame::Trackmania1: return "TrackMania (2003)";
     case EGame::TrackmaniaOriginal: return "TrackMania Original";
     case EGame::TrackmaniaSunrise: return "TrackMania Sunrise";
-    case EGame::TrackmaniaSunriseExtreme: return "TrackMania Sunrise eXtreme";
     case EGame::TrackmaniaNationsESWC: return "TrackMania Nations ESWC";
     case EGame::TrackmaniaUnited: return "Trackmania United";
     case EGame::TrackmaniaChina: return "TrackmaniaChina";

@@ -20,6 +20,13 @@ namespace Gecko
 		return nullptr;
 	}
 
+	std::filesystem::path PluginRootFolder(const Script& Plugin)
+	{
+		std::error_code Error;
+		if (std::filesystem::is_directory(Plugin.ScriptPath, Error)) return Plugin.ScriptPath;
+		return ScriptManager::IsPluginScript(Plugin.ScriptPath) ? Plugin.ScriptPath.parent_path() : std::filesystem::path();
+	}
+
 	bool ReadScriptFile(const std::filesystem::path& Relative, std::vector<uint8_t>& Out, std::string* Key)
 	{
 		Script* Script = CallingScript();
@@ -28,9 +35,9 @@ namespace Gecko
 		std::filesystem::path Normal = Relative.lexically_normal();
 		std::error_code Error;
 
-		if (std::filesystem::is_directory(Script->ScriptPath, Error))
+		if (std::filesystem::path Root = PluginRootFolder(*Script); not Root.empty())
 		{
-			std::filesystem::path Path = Script->ScriptPath / Normal;
+			std::filesystem::path Path = Root / Normal;
 			if (not std::filesystem::is_regular_file(Path, Error)) return false;
 
 			std::ifstream File(Path, std::ios::binary);

@@ -228,6 +228,11 @@ static void CollectFolders(CMwNod* Nod, std::vector<CMwNod*>& Folders)
 
 void PackExplorerModule::Open(CMwNod* PackFid)
 {
+	if (not Enabled)
+	{
+		Loggert->warn(LogFormat("The {} module is disabled, so the pack wasn't opened", Name));
+		return;
+	}
 	Visible = true;
 	for (size_t Idx = 0; Idx < Packs.size(); Idx++)
 	{

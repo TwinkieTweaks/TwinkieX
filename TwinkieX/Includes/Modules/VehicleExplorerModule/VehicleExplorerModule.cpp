@@ -25,7 +25,7 @@ void VehicleExplorer::Render()
 
 	auto Playground = Twinkie->ParamGet<CMwNod*>(Twinkie->GetApp(), "CurrentPlayground");
 	
-	// Closing it turns the module off; Twinkie > Modules turns it back on
+	// Closing it turns the module off; Developer > Toggle module turns it back on
 	Begin("VehicleExplorer", &Enabled, TwinkUiState::DefaultWindowFlags());
 
 	if (not Playground)
@@ -61,7 +61,7 @@ void VehicleExplorer::Render()
 
 			PreviewPtr(Player);
 			
-			CMwNod* Vehicle = ReadAddr(CMwNod*, ((uintptr_t)Player) + 0x9F0);
+			CMwNod* Vehicle = ReadAddr(CMwNod*, ((uintptr_t)Player) + O_M_CSMPLAYER_VEHICLE_TMCN);
 
 			PreviewPtr(Vehicle);
 		}

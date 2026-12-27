@@ -98,6 +98,14 @@ namespace TrackmaniaText
             size_t CodeLen = FormatCodeLength(Str.data() + CharIdx, Str.data() + Len, Syntax);
             Founds.push_back("$" + Str.substr(CharIdx, CodeLen), Founds.OriginalText.length());
             CharIdx += CodeLen;
+
+            char Lower = CharToLower(Code);
+            bool IsLink = Lower == 'l' or Lower == 'h' or Lower == 'p';
+            if (Syntax == TextSyntax::Game and IsLink and CharIdx < Len and Str[CharIdx] == '[')
+            {
+                size_t Close = Str.find(']', CharIdx);
+                if (Close != std::string::npos) CharIdx = Close + 1;
+            }
         }
 
         return Founds;

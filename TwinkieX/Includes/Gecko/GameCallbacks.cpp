@@ -272,6 +272,7 @@ namespace Gecko
 			TwinkTrackmania& Tm = gTwinkie.TrackmaniaMgr;
 			CmdFunctions Found;
 			Found.FastCallCtor = (FastCallCtorFn)Tm.SigScan(O_SIG_CMWCMDFASTCALL_CTOR);
+			if (!Found.FastCallCtor and IsGame(EGame::TrackmaniaOriginal)) Found.FastCallCtor = (FastCallCtorFn)Tm.SigScan(O_SIG_CMWCMDFASTCALL_CTOR_SSE_TMO);
 			Found.SetCoreBuffer = (SetCoreBufferFn)Tm.SigScan(O_SIG_CMWCMD_SETCOREBUFFER);
 			Found.Start = (CmdMethodFn)Tm.SigScan(O_SIG_CMWCMD_START);
 			Found.Stop = (CmdMethodFn)Tm.SigScan(O_SIG_CMWCMD_STOP);

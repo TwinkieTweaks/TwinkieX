@@ -188,7 +188,7 @@ namespace Gecko::Exports::Discord
 	{
 		if (!s_Core) return;
 
-		discord::Activity Activity;
+		discord::Activity Activity{};
 		Activity.SetState(From.State.c_str());
 		Activity.SetDetails(From.Details.c_str());
 		Activity.GetTimestamps().SetStart(From.StartTimestamp);
@@ -203,7 +203,10 @@ namespace Gecko::Exports::Discord
 		Activity.GetSecrets().SetMatch(From.MatchSecret.c_str());
 		Activity.GetSecrets().SetJoin(From.JoinSecret.c_str());
 		Activity.GetSecrets().SetSpectate(From.SpectateSecret.c_str());
-		s_Core->ActivityManager().UpdateActivity(Activity, [](discord::Result) {});
+		s_Core->ActivityManager().UpdateActivity(Activity, [](discord::Result Result)
+		{
+			if (Result != discord::Result::Ok) Warn(std::format("Discord didn't take the status update (result {})", static_cast<int>(Result)));
+		});
 	}
 	DISCORD_FN("void SetStatus(const Status&in status)", SetStatus);
 

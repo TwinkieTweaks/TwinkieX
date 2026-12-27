@@ -20,7 +20,7 @@ jobs:
           - config: Release
             platform: x86
             aka: Win32
-            installers: ESWC TMU TMO TMSX TM1
+            installers: ESWC TMU TMO TMS TM1
   
     steps:
     - name: Checkout code

@@ -425,7 +425,7 @@ namespace Gecko::Exports::Fids
 	with    CSystemFidsFolder@ GetFakeFolder(const string&in path)
 	being   function
 	declare deleted
-	reason  TM1, TMO, TMSX and TMSLU have no fake drive, so these only find something in the games whose fake drive is called <fake>
+	reason  TM1, TMO and TMS have no fake drive, so these only find something in the games whose fake drive is called <fake>
 	since   v1.0.0
 	!CompatMeta
 	*/

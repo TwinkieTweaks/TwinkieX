@@ -262,7 +262,7 @@ namespace Gecko::Exports::Global
 		with    awaitable@ StartWithRunContext(RunContext runContext, CoroutineFuncUserdataString@ func, const string&in userdata)
 		being   function
 		declare full
-		games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
+		games   TMCN, TMU, ESWC, TMO, TMS, TM1
 		since   v1.0.0
 		!CompatMeta
 		*/
@@ -345,7 +345,7 @@ namespace Gecko::Exports::Global
 		being   method
 		of      awaitable
 		declare full
-		games   TMCN, TMU, ESWC, TMO, TMS, TMSX, TM1
+		games   TMCN, TMU, ESWC, TMO, TMS, TM1
 		since   v1.0.0
 		!CompatMeta
 		*/

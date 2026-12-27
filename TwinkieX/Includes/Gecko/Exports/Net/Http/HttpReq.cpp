@@ -1,17 +1,8 @@
 #include "pch.h"
 #include "HttpReq.h"
 #include <angelscript/sdk/add_on/scriptdictionary/scriptdictionary.h>
-#pragma warning(disable : 4505 6262)
-
-static std::u8string FromStr(const std::string& that)
-{
-    return std::u8string((const char8_t*)that.data(), that.size());
-}
-
-static std::string ToStr(const std::u8string& that)
-{
-    return std::string((const char*)that.data(), that.size());
-}
+#include <charconv>
+#include <thread>
 
 static std::wstring FromStr(const std::u8string& that)
 {
@@ -23,388 +14,350 @@ static std::u8string ToStr(const std::wstring& that)
     return std::filesystem::path(that).u8string();
 }
 
-template<typename T>
-static std::basic_string<T>& StringoidToLower(std::basic_string<T>& Str)
+static std::u8string ToStr(const std::string& that)
 {
-    for (T& C : Str)
-    {
-        C = std::tolower(C);
-    }
-
-    return Str;
+    return std::u8string((const char8_t*)that.data(), that.size());
 }
 
-enum class HttpHeadersFrom : uint32_t
+static std::u8string ErrorText(DWORD Code, const std::u8string& Host, uint16_t Port)
 {
-    Request = WINHTTP_QUERY_FLAG_REQUEST_HEADERS,
-    Response = 0
+    if (Code == ERROR_WINHTTP_OPERATION_CANCELLED) return u8"Request was cancelled";
+    if (Code == ERROR_WINHTTP_NAME_NOT_RESOLVED) return u8"Could not resolve host: " + Host;
+    if (Code == ERROR_WINHTTP_CANNOT_CONNECT) return u8"Failed to connect to " + Host + u8" port " + ToStr(std::to_string(Port));
+    if (Code == ERROR_WINHTTP_TIMEOUT) return u8"Request timed out";
+
+    wchar_t Text[512]{ 0 };
+    DWORD Flags = FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
+    HMODULE Module = GetModuleHandleW(L"winhttp.dll");
+    DWORD Length = FormatMessageW(Flags, Module, Code, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), Text, (DWORD)std::size(Text), nullptr);
+    if (!Length) Length = FormatMessageW(Flags, Module, Code, 0, Text, (DWORD)std::size(Text), nullptr);
+    while (Length and (Text[Length - 1] == L'\r' or Text[Length - 1] == L'\n' or Text[Length - 1] == L' ')) Length--;
+    if (!Length) return u8"Request failed with error " + ToStr(std::to_string(Code));
+    return ToStr(std::wstring(Text, Length));
+}
+
+class HttpConnection
+{
+    HttpTransfer& Transfer;
+    HINTERNET Session = nullptr;
+    HINTERNET Connection = nullptr;
+    HINTERNET Request = nullptr;
+    HANDLE Signal = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE Closed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    bool HasCallback = false;
+    std::u8string Host;
+    uint16_t Port = 0;
+    std::vector<uint8_t> Buffer;
+    DWORD Result = 0;
+    DWORD Failure = 0;
+
+    static void CALLBACK OnStatus(HINTERNET, DWORD_PTR Context, DWORD Status, LPVOID Info, DWORD InfoSize)
+    {
+        HttpConnection* Self = (HttpConnection*)Context;
+        if (!Self) return;
+
+        switch (Status)
+        {
+        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+            Self->Result = 0;
+            break;
+        case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
+        case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+            Self->Result = *(const DWORD*)Info;
+            break;
+        case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+            Self->Result = InfoSize;
+            break;
+        case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+            Self->Failure = ((const WINHTTP_ASYNC_RESULT*)Info)->dwError;
+            break;
+        case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+            SetEvent(Self->Closed);
+            return;
+        default:
+            return;
+        }
+        SetEvent(Self->Signal);
+    }
+
+    bool Fail(DWORD Code)
+    {
+        Transfer.Error = ErrorText(Code, Host, Port);
+        return false;
+    }
+
+    bool Wait(BOOL Started)
+    {
+        if (!Started) return Fail(GetLastError());
+        while (WaitForSingleObject(Signal, 50) == WAIT_TIMEOUT)
+        {
+            if (Transfer.Cancelled) return Fail(ERROR_WINHTTP_OPERATION_CANCELLED);
+        }
+        if (Transfer.Cancelled) return Fail(ERROR_WINHTTP_OPERATION_CANCELLED);
+        return Failure ? Fail(Failure) : true;
+    }
+
+    bool Open()
+    {
+        std::wstring Url = FromStr(Transfer.Url);
+        URL_COMPONENTS Parts{};
+        Parts.dwStructSize = sizeof(Parts);
+        Parts.dwHostNameLength = Parts.dwUrlPathLength = Parts.dwExtraInfoLength = (DWORD)-1;
+        if (Url.empty() or !WinHttpCrackUrl(Url.c_str(), (DWORD)Url.size(), 0, &Parts) or !Parts.dwHostNameLength)
+        {
+            Transfer.Error = u8"Invalid URL";
+            return false;
+        }
+
+        std::wstring HostName(Parts.lpszHostName, Parts.dwHostNameLength);
+        std::wstring Target(Parts.lpszUrlPath, Parts.dwUrlPathLength);
+        if (Target.empty()) Target = L"/";
+        Target += std::wstring(Parts.lpszExtraInfo, Parts.dwExtraInfoLength);
+        Target = Target.substr(0, Target.find(L'#'));
+        Host = ToStr(HostName);
+        Port = Parts.nPort;
+
+        Session = WinHttpOpen(FromStr(Transfer.AgentInfo).c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+        if (!Session) return Fail(GetLastError());
+        Connection = WinHttpConnect(Session, HostName.c_str(), Port, 0);
+        if (!Connection) return Fail(GetLastError());
+        Request = WinHttpOpenRequest(Connection, FromStr(Transfer.Verb).c_str(), Target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, Parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
+        if (!Request) return Fail(GetLastError());
+
+        DWORD_PTR Context = (DWORD_PTR)this;
+        if (!WinHttpSetOption(Request, WINHTTP_OPTION_CONTEXT_VALUE, &Context, sizeof(Context))) return Fail(GetLastError());
+        if (WinHttpSetStatusCallback(Request, OnStatus, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) return Fail(GetLastError());
+        HasCallback = true;
+
+        for (const auto& [Key, Value] : Transfer.RequestHeaders)
+        {
+            std::wstring Line = FromStr(Key) + L": " + FromStr(Value);
+            WinHttpAddRequestHeaders(Request, Line.c_str(), (DWORD)Line.size(), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+        }
+
+        DWORD Disabled = WINHTTP_DISABLE_REDIRECTS;
+        if (!Transfer.Redirect) WinHttpSetOption(Request, WINHTTP_OPTION_DISABLE_FEATURE, &Disabled, sizeof(Disabled));
+        return true;
+    }
+
+    bool Send()
+    {
+        const std::vector<uint8_t>& Data = Transfer.DataIn;
+        if (!Wait(WinHttpSendRequest(Request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, (DWORD)Data.size(), (DWORD_PTR)this))) return false;
+        for (size_t Sent = 0; Sent < Data.size(); Sent += Result)
+        {
+            if (!Wait(WinHttpWriteData(Request, Data.data() + Sent, (DWORD)(std::min)(Data.size() - Sent, Buffer.size()), nullptr))) return false;
+            Transfer.UploadedBytes += Result;
+        }
+        return Wait(WinHttpReceiveResponse(Request, nullptr));
+    }
+
+    void ReadHeaders()
+    {
+        DWORD Status = 0;
+        DWORD Size = sizeof(Status);
+        if (WinHttpQueryHeaders(Request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &Status, &Size, WINHTTP_NO_HEADER_INDEX)) Transfer.StatusCode = (int)Status;
+
+        Size = 0;
+        WinHttpQueryHeaders(Request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, WINHTTP_NO_OUTPUT_BUFFER, &Size, WINHTTP_NO_HEADER_INDEX);
+        std::wstring Raw(Size / sizeof(wchar_t), L'\0');
+        if (!Size or !WinHttpQueryHeaders(Request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, Raw.data(), &Size, WINHTTP_NO_HEADER_INDEX)) return;
+        Raw.resize(Size / sizeof(wchar_t));
+
+        std::wistringstream Lines(Raw);
+        std::wstring Line;
+        std::getline(Lines, Line);
+        while (std::getline(Lines, Line))
+        {
+            size_t Colon = Line.find(L':');
+            if (Colon == std::wstring::npos) continue;
+            std::wstring Value = Line.substr(Colon + 1);
+            Value.erase(0, Value.find_first_not_of(L" \t"));
+            Value.erase(Value.find_last_not_of(L" \t\r") + 1);
+
+            std::u8string Key = ToStr(Line.substr(0, Colon));
+            for (char8_t& Char : Key) if (Char >= u8'A' and Char <= u8'Z') Char = (char8_t)(Char | 32);
+            Transfer.ResponseHeaders[Key] = ToStr(Value);
+        }
+
+        auto Length = Transfer.ResponseHeaders.find(u8"content-length");
+        if (Length == Transfer.ResponseHeaders.end()) return;
+        size_t Total = 0;
+        const char* Text = (const char*)Length->second.data();
+        std::from_chars(Text, Text + Length->second.size(), Total);
+        Transfer.BytesToBeDownloaded = Total;
+    }
+
+    bool Store(size_t Size)
+    {
+        Transfer.DownloadedBytes += Size;
+        if (!Transfer.File.is_open())
+        {
+            Transfer.DataOut.insert(Transfer.DataOut.end(), Buffer.begin(), Buffer.begin() + (ptrdiff_t)Size);
+            return true;
+        }
+        if (Transfer.File.write((const char*)Buffer.data(), (std::streamsize)Size)) return true;
+        Transfer.Error = u8"Could not write to file";
+        return false;
+    }
+
+    bool Receive()
+    {
+        while (true)
+        {
+            if (!Wait(WinHttpQueryDataAvailable(Request, nullptr))) return false;
+            if (!Result) return true;
+            if (!Wait(WinHttpReadData(Request, Buffer.data(), (DWORD)(std::min<size_t>)(Result, Buffer.size()), nullptr))) return false;
+            if (!Result) return true;
+            if (!Store(Result)) return false;
+        }
+    }
+
+public:
+    HttpConnection(HttpTransfer& Transfer) : Transfer(Transfer), Buffer(65536) {}
+    HttpConnection(const HttpConnection&) = delete;
+    HttpConnection& operator=(const HttpConnection&) = delete;
+
+    ~HttpConnection()
+    {
+        if (Request)
+        {
+            WinHttpCloseHandle(Request);
+            if (HasCallback) WaitForSingleObject(Closed, INFINITE);
+        }
+        if (Connection) WinHttpCloseHandle(Connection);
+        if (Session) WinHttpCloseHandle(Session);
+        if (Signal) CloseHandle(Signal);
+        if (Closed) CloseHandle(Closed);
+    }
+
+    void Run()
+    {
+        if (!Signal or !Closed)
+        {
+            Fail(GetLastError());
+            return;
+        }
+        if (!Open() or !Send()) return;
+        ReadHeaders();
+        if (!Receive()) return;
+
+        bool HasBody = Transfer.Verb != u8"HEAD" and Transfer.StatusCode != 204 and Transfer.StatusCode != 304;
+        size_t Missing = Transfer.BytesToBeDownloaded > Transfer.DownloadedBytes ? Transfer.BytesToBeDownloaded - Transfer.DownloadedBytes : 0;
+        if (HasBody and Missing) Transfer.Error = u8"End of response with " + ToStr(std::to_string(Missing)) + u8" bytes missing";
+    }
 };
 
-static bool GetHeadersWinHttp(
-    HINTERNET Request,
-    std::unordered_map<std::u8string, std::u8string>& HeadersOut,
-    std::u8string& Err,
-    HttpHeadersFrom Where
-)
+static void RunHttpTransfer(HttpTransfer& Transfer)
 {
-    size_t ReqHeadersBufSz = 0;
-    // No error check because when using WINHTTP_NO_OUTPUT_BUFFER, it always returns FALSE.
-    WinHttpQueryHeaders(
-        Request,
-        WINHTTP_QUERY_RAW_HEADERS_CRLF | (uint32_t)Where,
-        WINHTTP_HEADER_NAME_BY_INDEX,
-        WINHTTP_NO_OUTPUT_BUFFER,
-        (LPDWORD)&ReqHeadersBufSz,
-        WINHTTP_NO_HEADER_INDEX
-    );
-
-    // Includes nasty things like verb and object.
-    // CRLF-separated.
-    std::vector<wchar_t> ReqHeadersBuf;
-    ReqHeadersBuf.resize(ReqHeadersBufSz);
-    if (!WinHttpQueryHeaders(
-        Request,
-        WINHTTP_QUERY_RAW_HEADERS_CRLF | (uint32_t)Where,
-        WINHTTP_HEADER_NAME_BY_INDEX,
-        ReqHeadersBuf.data(),
-        (LPDWORD)&ReqHeadersBufSz,
-        WINHTTP_NO_HEADER_INDEX
-    ))
+    try
     {
-        Err = u8"Could not query request headers.";
-        return false;
+        HttpConnection(Transfer).Run();
+    }
+    catch (const std::exception& Exception)
+    {
+        Transfer.Error = ToStr(std::string(Exception.what()));
     }
 
-    std::vector<std::wstring> HeaderLines;
+    if (Transfer.File.is_open())
     {
-        std::wstringstream HeaderWss(ReqHeadersBuf.data());
-        std::wstring HeaderLine;
-        size_t HeaderLineIdx = 0;
-        while (std::getline(HeaderWss, HeaderLine, L'\r'))
-        {
-            // Remove extra \n and skip verb and object
-            if (HeaderLineIdx > 0) HeaderLines.push_back(HeaderLine.substr(1, HeaderLine.size() - 1));
-            HeaderLineIdx++;
-        }
-        // Remove empty lines from the back
-        for (size_t RemovalHeaderLineIdx = HeaderLines.size() - 1; RemovalHeaderLineIdx != 0; RemovalHeaderLineIdx--)
-        {
-            if (HeaderLines[RemovalHeaderLineIdx].empty())
-            {
-                HeaderLines.erase(HeaderLines.begin() + RemovalHeaderLineIdx);
-            }
-            else break;
-        }
+        Transfer.File.close();
+        if (Transfer.File.fail() and Transfer.Error.empty()) Transfer.Error = u8"Could not write to file";
     }
-
-    for (auto& HeaderLine : HeaderLines)
-    {
-        std::vector<std::wstring> Tokens;
-        size_t Pos = 0;
-        std::wstring Token;
-        while ((Pos = HeaderLine.find(L": ")) != std::wstring::npos) {
-            Token = HeaderLine.substr(0, Pos);
-            Tokens.push_back(Token);
-            HeaderLine.erase(0, Pos + 2);
-        }
-        Tokens.push_back(HeaderLine);
-
-        if (Tokens.size() < 2)
-        {
-            Err = u8"Invalid request header format.";
-            return false;
-        }
-        else
-        {
-            auto Key = ToStr(Tokens[0]);
-            StringoidToLower(Key);
-            HeadersOut[Key] = ToStr(Tokens[1]);
-        }
-    }
-    return true;
+    Transfer.Done = true;
 }
 
-// Make an HTTP/HTTPS request and store the return data.
-// This function is blocking. For a non-blocking method, use HttpRequest.
-bool MakeRawHttpRequest(
-    const std::u8string& Url,
-    const std::u8string& AgentInfo,
-    const std::u8string& Verb,
-    const std::vector<uint8_t>& DataIn,
-    std::vector<uint8_t>& DataOut,
-    std::unordered_map<std::u8string, std::u8string>& ReqHeadersInOut,
-    std::unordered_map<std::u8string, std::u8string>& ResponseHeadersOut,
-    std::u8string& Err,
-    HttpDownUpInfo& DownUpInfo,
-    const std::u8string& ContentType,
-    const std::u8string& SaveToFilePath,
-    bool Redirect,
-    int* StatusOut
-)
+void StartHttpTransfer(const std::shared_ptr<HttpTransfer>& Transfer)
 {
+    Transfer->BytesToBeUploaded = Transfer->DataIn.size();
+    try
     {
-        DownUpInfo.BytesToBeDownloaded = 0;
-        DownUpInfo.BytesToBeUploaded = DataIn.size();
-        DownUpInfo.DownloadedBytes = 0;
-        DownUpInfo.UploadedBytes = 0;
-
-        Err = u8"";
+        std::thread([Transfer] { RunHttpTransfer(*Transfer); }).detach();
     }
-
-    std::wstring WUrl = FromStr(Url);
-
-    wchar_t ExtraInfo[8192]{ 0 };
-    wchar_t Path[1024]{ 0 };
-    wchar_t Host[512]{ 0 };
-    wchar_t Password[512]{ 0 };
-    wchar_t Username[128]{ 0 };
-
-#define DefComp(c, v) Components.lpsz##c = v; Components.dw##c##Length = sizeof(v)
-    URL_COMPONENTS Components{};
-    Components.dwStructSize = sizeof(URL_COMPONENTS);
-    DefComp(HostName, Host);
-    DefComp(UrlPath, Path);
-    DefComp(Password, Password);
-    DefComp(UserName, Username);
-    DefComp(ExtraInfo, ExtraInfo);
-
-    if (!WinHttpCrackUrl(WUrl.c_str(), (DWORD)WUrl.size(), 0, &Components))
+    catch (const std::system_error&)
     {
-        Err = u8"Could not parse URL.";
-        return false;
+        Transfer->Error = u8"Could not start the request's thread";
+        Transfer->Done = true;
     }
-
-    auto Session = WinHttpOpen(
-        FromStr(AgentInfo).c_str(),
-        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS,
-        0
-    );
-    if (!Session || Session == INVALID_HANDLE_VALUE)
-    {
-        WinHttpCloseHandle(Session);
-        Err = u8"WinHTTP failure while setting up session.";
-        return false;
-    }
-
-    auto Connection = WinHttpConnect(Session, Host, Components.nPort, 0);
-    if (!Connection || Connection == INVALID_HANDLE_VALUE)
-    {
-        WinHttpCloseHandle(Connection); WinHttpCloseHandle(Session);
-        Err = u8"WinHTTP failure while setting up connection.";
-        return false;
-    }
-
-    DWORD ReqFlags = (Components.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
-
-    wchar_t AcceptTypes[128];
-    if (!ContentType.empty())
-        memcpy_s(
-            AcceptTypes,
-            sizeof(AcceptTypes),
-            FromStr(ContentType).c_str(),
-            FromStr(ContentType).size() * sizeof(wchar_t)
-        );
-    wchar_t* pAcceptTypes = AcceptTypes;
-
-    auto Request = WinHttpOpenRequest(
-        Connection,
-        FromStr(Verb).c_str(),
-        Path[0] ? Path : L"/",
-        nullptr,
-        WINHTTP_NO_REFERER,
-        ContentType.empty() ? WINHTTP_DEFAULT_ACCEPT_TYPES : (LPCWSTR*)&pAcceptTypes,
-        ReqFlags
-    );
-
-    if (ReqHeadersInOut.size())
-    {
-        std::wstring CollectiveReqHeadersIn;
-        for (auto& Header : ReqHeadersInOut)
-        {
-            CollectiveReqHeadersIn += FromStr(Header.first) + L": " + FromStr(Header.second) + L"\r\n";
-        }
-        // Remove last \r\n as docs say
-        CollectiveReqHeadersIn = CollectiveReqHeadersIn.substr(0, CollectiveReqHeadersIn.size() - 2);
-
-        WinHttpAddRequestHeaders(Request, CollectiveReqHeadersIn.c_str(), (DWORD)CollectiveReqHeadersIn.size(), WINHTTP_ADDREQ_FLAG_REPLACE);
-    }
-
-    unsigned long FeatureToDisable = WINHTTP_DISABLE_REDIRECTS;
-    if (!Redirect) WinHttpSetOption(Request, WINHTTP_OPTION_DISABLE_FEATURE, &FeatureToDisable, sizeof(FeatureToDisable));
-
-    if (!WinHttpSendRequest(
-        Request,
-        WINHTTP_NO_ADDITIONAL_HEADERS,
-        0,
-        WINHTTP_NO_REQUEST_DATA,
-        0, (DWORD)DataIn.size(), 0))
-    {
-        WinHttpCloseHandle(Request); WinHttpCloseHandle(Connection); WinHttpCloseHandle(Session);
-        Err = u8"Sending HTTP request failed.";
-        return false;
-    }
-
-    size_t DataWrittenToRequest = 0;
-    if (!DataIn.empty())
-    {
-        WinHttpWriteData(Request, DataIn.data(), (DWORD)(DataIn.size() * sizeof(uint8_t)), (LPDWORD)&DataWrittenToRequest);
-        if (DataWrittenToRequest != DataIn.size() * sizeof(uint8_t))
-        {
-            WinHttpCloseHandle(Request); WinHttpCloseHandle(Connection); WinHttpCloseHandle(Session);
-            Err = u8"Not all data was written into request.";
-            return false;
-        }
-
-        // TODO: Is this accurate?
-        DownUpInfo.UploadedBytes = DataWrittenToRequest;
-    }
-
-    if (!WinHttpReceiveResponse(Request, nullptr))
-    {
-        WinHttpCloseHandle(Request); WinHttpCloseHandle(Connection); WinHttpCloseHandle(Session);
-        Err = u8"Recieving response failed.";
-        return false;
-    }
-
-    GetHeadersWinHttp(Request, ReqHeadersInOut, Err, HttpHeadersFrom::Request);
-    GetHeadersWinHttp(Request, ResponseHeadersOut, Err, HttpHeadersFrom::Response);
-
-    DWORD StatusCode = 0;
-    DWORD StatusSize = sizeof(StatusCode);
-    if (StatusOut and WinHttpQueryHeaders(Request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &StatusCode, &StatusSize, WINHTTP_NO_HEADER_INDEX)) *StatusOut = (int)StatusCode;
-
-    if (ResponseHeadersOut.contains(u8"content-length"))
-    {
-        DownUpInfo.BytesToBeDownloaded = std::stoull(FromStr(ResponseHeadersOut[u8"content-length"]));
-    }
-
-    size_t DataAvailable = 0;
-    size_t DataRead = 0;
-    bool CouldWriteToFile = true;
-    std::ofstream File;
-    if (!SaveToFilePath.empty()) File.open(std::filesystem::path(SaveToFilePath), std::ios::binary | std::ios::out);
-    CouldWriteToFile = File.is_open();
-    if (!CouldWriteToFile) Err = u8"Could not write to file.";
-    while (WinHttpQueryDataAvailable(Request, (LPDWORD)&DataAvailable) && DataAvailable)
-    {
-        size_t AlreadyWritten = DataOut.size();
-        DataOut.resize(AlreadyWritten + DataAvailable);
-
-        WinHttpReadData(
-            Request,
-            DataOut.data() + AlreadyWritten,
-            (DWORD)DataAvailable,
-            (LPDWORD)&DataRead
-        );
-
-        if (!SaveToFilePath.empty() && CouldWriteToFile)
-        {
-            try
-            {
-                File.write((const char*)(DataOut.data() + AlreadyWritten), (std::streamsize)DataRead);
-            }
-            catch (...)
-            {
-                Err = u8"Could not write to file.";
-                CouldWriteToFile = false;
-            }
-        }
-
-        DownUpInfo.DownloadedBytes += DataRead;
-
-        DataOut.resize(AlreadyWritten + DataRead);
-    }
-
-    WinHttpCloseHandle(Request); WinHttpCloseHandle(Connection); WinHttpCloseHandle(Session);
-
-    return CouldWriteToFile;
-#undef DefComp
 }
 
-DWORD WINAPI HttpThread(LPVOID lpParameter)
+void HttpRequest::StartWith(std::ofstream File)
 {
-    HttpRequest* Req = (HttpRequest*)lpParameter;
-    if (!Req || Req->Url.empty()) return FALSE;
-
-    bool Result = MakeRawHttpRequest(
-        Req->Url,
-        Req->AgentInfo,
-        Req->Verb,
-        Req->DataIn,
-        Req->DataOut,
-        Req->ReqHeadersInOut,
-        Req->ResponseHeadersOut,
-        Req->LastErr,
-        Req->DownUpInfo,
-        Req->ContentType,
-        Req->SaveToFilePath,
-        Req->Redirect,
-        &Req->StatusCode
-    );
-
-    Req->Done = true;
-    Req->RunningThread = NULL;
-
-    return Result;
+    Transfer = std::make_shared<HttpTransfer>();
+    Transfer->Url = Url;
+    Transfer->AgentInfo = AgentInfo;
+    Transfer->Verb = Verb;
+    Transfer->DataIn = DataIn;
+    Transfer->RequestHeaders = RequestHeaders;
+    Transfer->Redirect = Redirect;
+    Transfer->File = std::move(File);
+    if (!DataIn.empty()) Transfer->RequestHeaders.try_emplace(u8"content-type", u8"application/x-www-form-urlencoded");
+    StartHttpTransfer(Transfer);
 }
 
-bool HttpRequest::Start(const std::u8string& pUrl)
+void HttpRequest::Start()
 {
-    this->Started = true;
-    this->Done = false;
-    if (!this->DataOut.empty()) this->DataOut.resize(0);
-    if (!pUrl.empty()) this->Url = pUrl;
-    if (!(this->RunningThread = CreateThread(NULL, 0, HttpThread, this, 0, NULL)))
+    if (!HasStarted()) StartWith({});
+}
+
+bool HttpRequest::StartToFile(const std::u8string& Path)
+{
+    if (HasStarted()) return false;
+    std::ofstream File(std::filesystem::path(Path), std::ios::binary | std::ios::out);
+    if (!File.is_open())
     {
-        this->Done = true;
+        StartError = u8"Could not open the file for writing: " + Path;
         return false;
     }
+    StartWith(std::move(File));
     return true;
 }
 
 bool HttpRequest::HasStarted() const
 {
-    return Started;
+    return Transfer != nullptr;
 }
 
-bool HttpRequest::StartToFile(const std::u8string& path)
+bool HttpRequest::Finished() const
 {
-    this->SaveToFilePath = path;
-    return Start();
-}
-
-bool HttpRequest::Finished()
-{
-    return Done;
-}
-
-size_t HttpRequest::ProgressDownload()
-{
-    return DownUpInfo.DownloadedBytes;
-}
-
-size_t HttpRequest::ProgressDownloadTotal()
-{
-    return DownUpInfo.BytesToBeDownloaded;
-}
-
-size_t HttpRequest::ProgressUpload()
-{
-    return DownUpInfo.UploadedBytes;
-}
-
-size_t HttpRequest::ProgressUploadTotal()
-{
-    return DownUpInfo.BytesToBeUploaded;
+    return !Transfer or Transfer->Done;
 }
 
 void HttpRequest::Cancel()
 {
-    // TODO: probably shouldn't use TerminateThread here, but HttpThread is safe from leaks
-    TerminateThread(this->RunningThread, 0);
-    this->Done = true;
+    if (Transfer) Transfer->Cancelled = true;
+}
+
+const HttpTransfer& HttpRequest::Output() const
+{
+    static const HttpTransfer s_Empty;
+    return Transfer and Transfer->Done ? *Transfer : s_Empty;
+}
+
+std::u8string HttpRequest::Error() const
+{
+    return Transfer ? Output().Error : StartError;
+}
+
+size_t HttpRequest::ProgressDownload() const
+{
+    return Transfer ? Transfer->DownloadedBytes.load() : 0;
+}
+
+size_t HttpRequest::ProgressDownloadTotal() const
+{
+    return Transfer ? Transfer->BytesToBeDownloaded.load() : 0;
+}
+
+size_t HttpRequest::ProgressUpload() const
+{
+    return Transfer ? Transfer->UploadedBytes.load() : 0;
+}
+
+size_t HttpRequest::ProgressUploadTotal() const
+{
+    return Transfer ? Transfer->BytesToBeUploaded.load() : 0;
 }
 
 void HttpRequest::AddRef()
@@ -420,9 +373,5 @@ void HttpRequest::RemoveRef()
 
 HttpRequest::~HttpRequest()
 {
-    if (!this->Done)
-    {
-        this->Cancel();
-    }
     if (this->Headers) this->Headers->Release();
 }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 class CMwNod;
 struct CMwMemberInfo;
@@ -101,6 +102,9 @@ namespace TwinkieX::Trackmania
 	};
 
 	TWINKIEX_API bool GetList(CMwNod* Nod, const std::string& MemberName, ListView& List);
+
+	TWINKIEX_API std::string GetEnumTypeName(const CMwMemberInfo* Member);
+	TWINKIEX_API std::vector<std::string> GetEnumValueNames(const CMwMemberInfo* Member);
 
 	enum class EBufferElement
 	{

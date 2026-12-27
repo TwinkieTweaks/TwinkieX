@@ -22,6 +22,8 @@ namespace Gecko::Exports::Trackmania
 	std::string ToUtf8(const std::wstring& Str);
 	std::wstring FromUtf8(const std::string& Str);
 
+	std::vector<std::string> UnlistedMembers(const std::string& ClassName);
+
 	void Registrar(asIScriptEngine* Engine);
 	void Cleanup();
 }

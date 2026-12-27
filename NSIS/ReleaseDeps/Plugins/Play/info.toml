@@ -1,0 +1,7 @@
+[meta]
+name = "Play"
+author = "Openplanet & TwinkieTweaks"
+category = "Utilities"
+
+[script]
+imports = [ "EditorAccess.as" ]

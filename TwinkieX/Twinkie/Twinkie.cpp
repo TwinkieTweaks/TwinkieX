@@ -4,6 +4,8 @@
 // Includes class definitions for the Twinkie class, used by (Twinkie gTwinkie).freopen_s((FILE**)stdout, "CONOUT$", "wb", stdout);
 #include <Twinkie/Twinkie.h>
 #include <Gecko/Gecko.h>
+#include <Gecko/ApiExport.h>
+#include <Gecko/ProtocolUrl.h>
 #include <ZipArchive/ZipArchive.h>
 #include <Utils/Folders.h>
 #include <fstream>
@@ -28,7 +30,8 @@ Twinkie::Twinkie()
 
 
 
-	UiMgr.Logger.UpdateLogFileLoc(DocumentsFolderPath);
+	GameFolderPath = Folders::Ensure(DocumentsFolderPath / "TwinkieX" / "Games" / GetGameName());
+	UiMgr.Logger.OpenLogFile(GameFolderPath, DocumentsFolderPath / "TwinkieX");
 
 	Veridian::Register("Twinkie", "UiVisible", "Show UI", Veridian::VSettingType::VBool, &TwinkUiState::RenderUi,  true);
 
@@ -65,11 +68,6 @@ Twinkie::Twinkie()
 	Veridian::Register("Overlay", "EnableWindowCollapsing", "Enable window collapsing", Veridian::VSettingType::VBool, &UiMgr.EnableWindowCollapsing);
 	Veridian::Register("Overlay", "EnableWindowDocking", "Enable window docking", Veridian::VSettingType::VBool, &UiMgr.EnableWindowDocking);
 	Veridian::Register("Overlay", "EnableWindowDockingWithShift", "Enable window docking with shift", Veridian::VSettingType::VBool, &UiMgr.EnableWindowDockingWithShift);
-
-	for (IModule*& Module : UiMgr.Modules)
-	{
-		Veridian::Register("Modules", Module->ID, Module->Name, Veridian::VSettingType::VBool, &Module->Enabled);
-	}
 
 	TwinkSettings::Register(Options);
 }
@@ -161,28 +159,7 @@ void Twinkie::LoadModuleArchive(const std::filesystem::path& ArchivePath)
 
 void Twinkie::AddPlugins()
 {
-	std::error_code FolderError;
-	for (bool FromApplicationFolder : { true, false })
-	{
-		const std::filesystem::path& ScriptsFolder = FromApplicationFolder ? Gecko::TheScriptManager->ApplicationScriptsPath : Gecko::TheScriptManager->UserScriptsPath;
-		size_t PluginCount = 0;
-		for (const auto& File : std::filesystem::directory_iterator(ScriptsFolder, FolderError))
-		{
-			// .op archives, and folders of .as files
-			if (not File.is_directory() and File.path().extension() != ".op")
-			{
-				LoggertTwink.verbose(LogFormat("Skipping {}, it isn't a plugin folder or an .op archive", File.path().filename().string()));
-				continue;
-			}
-
-			LoggertTwink.verbose(LogFormat("Adding plugin {}", File.path().string()));
-			Gecko::TheScriptManager->AddFromFile(File.path(), u8"", FromApplicationFolder);
-			PluginCount++;
-		}
-		if (FolderError == std::errc::no_such_file_or_directory and FromApplicationFolder) LoggertTwink.verbose(LogFormat("No plugin folder at {}", ScriptsFolder.string()));
-		else if (FolderError) LoggertTwink.warn(LogFormat("Couldn't read the plugin folder {}: {}", ScriptsFolder.string(), FolderError.message()));
-		else LoggertTwink.print(LogFormat("Found {} plugins in {}", PluginCount, ScriptsFolder.string()));
-	}
+	for (const Gecko::PluginFile& File : Gecko::TheScriptManager->FindPluginFiles(true)) Gecko::TheScriptManager->AddFromFile(File.Path, u8"", File.FromApplicationFolder);
 }
 
 void Twinkie::Update()
@@ -190,14 +167,20 @@ void Twinkie::Update()
 	auto Start = std::chrono::steady_clock::now();
 	LoggertTwink.print(u8"Creating the script engine");
 	Gecko::TheScriptManager = new Gecko::ScriptManager();
-	Gecko::TheScriptManager->ImportsPath = Folders::Ensure(DocumentsFolderPath / "TwinkieX\\Imports");
 	TwinkSettings::ApplyScriptEngineOptions();
 	LoggertTwink.print(LogFormat("Script engine created in {} ms", LogMsSince(Start)));
 
 	wchar_t ExePath[MAX_PATH] = {};
 	GetModuleFileNameW(nullptr, ExePath, MAX_PATH);
-	Gecko::TheScriptManager->ApplicationScriptsPath = std::filesystem::path(ExePath).parent_path() / "TwinkieX\\Scripts";
+	std::filesystem::path ApplicationFolder = std::filesystem::path(ExePath).parent_path() / "TwinkieX";
+	Gecko::TheScriptManager->ApplicationScriptsPath = ApplicationFolder / "Scripts";
+	Gecko::TheScriptManager->UserImportsPath = DocumentsFolderPath / "TwinkieX\\Imports";
+	Gecko::TheScriptManager->ApplicationPluginsPath = ApplicationFolder / "Plugins";
+	Gecko::TheScriptManager->UserPluginsPath = DocumentsFolderPath / "TwinkieX\\Plugins";
 	Gecko::TheScriptManager->UserScriptsPath = Folders::Ensure(DocumentsFolderPath / "TwinkieX\\Scripts");
+	Gecko::TheScriptManager->MovePluginsOutOfScripts();
+
+	Gecko::ApiExport::Write(Gecko::TheScriptManager->Engine, GameFolderPath);
 
 	AddPlugins();
 
@@ -216,6 +199,9 @@ void Twinkie::Update()
 	if (FolderError) LoggertTwink.warn(LogFormat("Couldn't read the modules folder {}: {}", ModulesFolder.string(), FolderError.message()));
 
 	Gecko::TheScriptManager->BuildAll();
+#ifdef X64
+	Gecko::ProtocolUrl::QueueFromCommandLine();
+#endif
 
 	LoggertTwink.print(u8"Setting up the overlay");
 	this->UiMgr.Update(DocumentsFolderPath);

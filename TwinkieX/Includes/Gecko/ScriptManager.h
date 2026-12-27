@@ -71,6 +71,12 @@ namespace Gecko
 		OnLoadCallback
 	};
 
+	struct PluginFile
+	{
+		std::filesystem::path Path;
+		bool FromApplicationFolder = false;
+	};
+
 	class ScriptManager
 	{
 	public:
@@ -84,9 +90,12 @@ namespace Gecko
 		bool AllowScriptConflicts = false;
 		int64_t SignatureMode = 2;
 		bool EngineStopped = false;
-		std::filesystem::path ImportsPath;
 		std::filesystem::path ApplicationScriptsPath;
+		std::filesystem::path UserImportsPath;
+		std::filesystem::path ApplicationPluginsPath;
+		std::filesystem::path UserPluginsPath;
 		std::filesystem::path UserScriptsPath;
+		std::vector<std::filesystem::path> UnmovedPlugins;
 		bool SettingsOpenRequested = false;
 		bool Running = false;
 		uint32_t MainThreadId = 0;
@@ -113,6 +122,7 @@ namespace Gecko
 		void RunCoroutines(Script&, bool MainTick, RunContext Context);
 		void RunContextTick(RunContext);
 		void InvokeLoadCallbacks(CMwNod* Nod, uint32_t ClassId);
+		bool InvokeProtocolUrl(Script& Target, const std::string& Path);
 
 		std::string SignatureModeError(const Script&) const;
 		void StopEngine();
@@ -150,7 +160,13 @@ namespace Gecko
 		void ProcessPendingPluginChanges();
 		// Reads and preprocesses the script's source codes from its ScriptPath
 		void LoadSources(Script&);
-		void Preprocess(std::u8string& Src, const std::vector<std::string>& Defines = {});
+		void Preprocess(std::u8string& Src, const std::vector<std::string>& Defines = {}, PluginManifest* Directives = nullptr, std::vector<std::string>* Includes = nullptr);
+
+		static bool IsPluginScript(const std::filesystem::path&);
+		static bool IsPluginPath(const std::filesystem::path&);
+		std::vector<PluginFile> FindPluginFiles(bool Log = false) const;
+		std::vector<std::filesystem::path> ImportFolders() const;
+		void MovePluginsOutOfScripts();
 	};
 
 	extern ScriptManager* TheScriptManager;

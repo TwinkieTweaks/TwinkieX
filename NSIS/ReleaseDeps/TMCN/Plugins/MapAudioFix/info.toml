@@ -1,0 +1,7 @@
+[meta]
+name = "Map audio fix"
+author = "Openplanet & TwinkieTweaks"
+category = "Utilities"
+
+[game]
+supported_games = [ "TMCN" ]

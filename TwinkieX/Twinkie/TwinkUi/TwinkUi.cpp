@@ -16,8 +16,10 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 // Gecko, the angelscript scripting engine
 #include <Gecko/Gecko.h>
 #include <Gecko/GameCallbacks.h>
+#include <Gecko/ProtocolUrl.h>
 #include <Gecko/Exports/Audio/Audio.h>
 #include <Gecko/Exports/Discord/Discord.h>
+#include <Gecko/Exports/Utils/Utils.h>
 #include <Gecko/Exports/Tests/Tests.h>
 
 #include <Twinkie/TwinkNotifications/TwinkNotifications.h>
@@ -136,6 +138,7 @@ void TwinkUi::Render()
 		Ctx->SetArgFloat(0, GetIO().DeltaTime * 1000.0f);
 	});
 	TwinkModules::Tick(GetIO().DeltaTime * 1000.0f);
+	Gecko::ProtocolUrl::Deliver();
 
 	IoMgr.Sync();
 
@@ -158,7 +161,7 @@ void TwinkUi::Render()
 		for (auto& Module : this->ModuleQueue)
 		{
 			Modules.push_back(Module);
-			Veridian::Register("Modules", Module->ID, Module->Name, Veridian::VSettingType::VBool, &Module->Enabled);
+			TwinkModules::Register(Module, false);
 		}
 		ModuleQueue = {};
 	}
@@ -190,6 +193,8 @@ void TwinkUi::Render()
 			}
 
 			Gecko::TheScriptManager->RunAll(Gecko::CallbackType::RenderMenuMain);
+
+			TwinkMenus::RenderHelpMenu();
 
 			Logger.Render();
 
@@ -230,6 +235,9 @@ void TwinkUi::Render()
 	Gecko::TheScriptManager->ProcessPendingPluginChanges();
 	Gecko::Exports::Audio::Tick();
 	Gecko::Exports::Discord::Tick();
+#ifdef X86
+	Gecko::Exports::Utils::Tick();
+#endif
 	TwinkSettings::EndFrame();
 	ImGui::EndFormattingGroup();
 
@@ -335,6 +343,7 @@ __declspec(noinline) void TwinkUi::Update(std::filesystem::path pDocumentsFolder
 	}
 
 	CreateAndExportModules(this->Modules, *this->TrackmaniaMgr, &LoggertCpp);
+	for (IModule* Module : this->Modules) TwinkModules::Register(Module, true);
 	LoggertTwink.verbose(LogFormat("Created {} modules", this->Modules.size()));
 
 	// TMCN
@@ -503,6 +512,10 @@ static bool RunInputCallbacks(UINT uMsg, WPARAM wParam, LPARAM lParam)
 static LRESULT __stdcall WndProc(const HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	if (uMsg == WM_ENDSESSION and wParam) Gecko::SaveSettingsOnExit("Windows is ending the session");
+
+#ifdef X64
+	if (uMsg == WM_COPYDATA) Gecko::ProtocolUrl::QueueFromMessage((const COPYDATASTRUCT*)lParam);
+#endif
 
 	if (!TwinkUiState::ImGuiInit)
 	{

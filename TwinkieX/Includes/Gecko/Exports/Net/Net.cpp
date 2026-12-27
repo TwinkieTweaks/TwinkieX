@@ -61,6 +61,26 @@ namespace Gecko::Exports::Net
 
 	static int s_StringTypeId = 0;
 
+	static void Throw(const std::string& Message)
+	{
+		if (asIScriptContext* Ctx = asGetActiveContext()) Ctx->SetException(Message.c_str());
+	}
+
+	static bool RequireStarted(const HttpRequest* Req)
+	{
+		if (Req->HasStarted()) return true;
+		Throw("Request has not yet started");
+		return false;
+	}
+
+	static bool RequireFinished(const HttpRequest* Req)
+	{
+		if (not RequireStarted(Req)) return false;
+		if (Req->Finished()) return true;
+		Throw("Request has not yet finished: use Finished() before calling this function");
+		return false;
+	}
+
 	static void ApplyHeaders(HttpRequest* Req)
 	{
 		if (not Req->Headers) return;
@@ -75,7 +95,7 @@ namespace Gecko::Exports::Net
 			else if (TypeId == asTYPEID_INT64) Value = std::to_string(*(const asINT64*)It.GetAddressOfValue());
 			else if (TypeId == asTYPEID_DOUBLE) Value = std::format("{}", *(const double*)It.GetAddressOfValue());
 			else continue;
-			Req->ReqHeadersInOut[Key] = FromStr(Value);
+			Req->RequestHeaders[Key] = FromStr(Value);
 		}
 	}
 
@@ -94,28 +114,27 @@ namespace Gecko::Exports::Net
 	*/
 	static int HttpRequest_ResponseCode(HttpRequest* Req)
 	{
-		return Req->Finished() ? Req->StatusCode : 0;
+		return RequireFinished(Req) ? Req->Output().StatusCode : 0;
 	}
 	NET_HTTPREQUEST_METHOD("int ResponseCode()", asFUNCTION(HttpRequest_ResponseCode), asCALL_CDECL_OBJLAST);
 
 	static std::string HttpRequest_Error(HttpRequest* Req)
 	{
-		return Req->Finished() ? ToStr(Req->LastErr) : std::string();
+		return RequireFinished(Req) ? ToStr(Req->Error()) : std::string();
 	}
 	NET_HTTPREQUEST_METHOD("string Error()", asFUNCTION(HttpRequest_Error), asCALL_CDECL_OBJLAST);
 
 	static std::vector<std::pair<std::string, std::string>> CollectResponseHeaders(HttpRequest* Req)
 	{
 		std::vector<std::pair<std::string, std::string>> Headers;
-		if (not Req->Finished()) return Headers;
-		for (const auto& Header : Req->ResponseHeadersOut) Headers.emplace_back(ToStr(Header.first), ToStr(Header.second));
+		for (const auto& Header : Req->Output().ResponseHeaders) Headers.emplace_back(ToStr(Header.first), ToStr(Header.second));
 		return Headers;
 	}
 
 	static CScriptDictionary* HttpRequest_ResponseHeaders(HttpRequest* Req)
 	{
-		asIScriptContext* Ctx = asGetActiveContext();
-		CScriptDictionary* Result = CScriptDictionary::Create(Ctx->GetEngine());
+		if (not RequireFinished(Req)) return nullptr;
+		CScriptDictionary* Result = CScriptDictionary::Create(asGetActiveContext()->GetEngine());
 		for (auto& Header : CollectResponseHeaders(Req)) Result->Set(Header.first, &Header.second, s_StringTypeId);
 		return Result;
 	}
@@ -123,18 +142,11 @@ namespace Gecko::Exports::Net
 
 	static Json::Value* HttpRequest_Json(HttpRequest* Req)
 	{
-		if (not Req->Finished())
-		{
-			if (auto Ctx = asGetActiveContext()) Ctx->SetException("The request hasn't finished yet");
-			return nullptr;
-		}
+		if (not RequireFinished(Req)) return nullptr;
+		const std::vector<uint8_t>& Data = Req->Output().DataOut;
 		std::string Error;
-		Json::Value* Root = Json::Parse(std::string_view((const char*)Req->DataOut.data(), Req->DataOut.size()), Error);
-		if (not Root)
-		{
-			if (auto Ctx = asGetActiveContext()) Ctx->SetException(("Json parse error: " + Error).c_str());
-		}
-		return Root;
+		Json::Value* Root = Json::Parse(std::string_view((const char*)Data.data(), Data.size()), Error);
+		return Root ? Root : new Json::Value();
 	}
 	NET_HTTPREQUEST_METHOD("Json::Value@ Json()", asFUNCTION(HttpRequest_Json), asCALL_CDECL_OBJLAST);
 
@@ -311,7 +323,7 @@ namespace Gecko::Exports::Net
 		HttpRequest* Req = new HttpRequest(FromStr(Url));
 		Req->Verb = Verb;
 		PutStrIntoBytes(Req->DataIn, Data);
-		if (!ContentType.empty()) Req->ReqHeadersInOut[u8"content-type"] = FromStr(ContentType);
+		if (!ContentType.empty()) Req->RequestHeaders[u8"content-type"] = FromStr(ContentType);
 		Req->Start();
 		return Req;
 	}
@@ -472,11 +484,9 @@ namespace Gecko::Exports::Net
 	*/
 	static void StartRequest(HttpRequest* Req)
 	{
-		if (!Req->HasStarted())
-		{
-			ApplyHeaders(Req);
-			Req->Start();
-		}
+		if (Req->HasStarted()) return;
+		ApplyHeaders(Req);
+		Req->Start();
 	}
 
 	static Gecko::Awaitable* HttpRequest_Start(HttpRequest* Req)
@@ -501,15 +511,19 @@ namespace Gecko::Exports::Net
 	{
 		if (Req->HasStarted()) return false;
 		ApplyHeaders(Req);
-		Req->StartToFile(FromStr(Path));
-		return true;
+		return Req->StartToFile(FromStr(Path));
 	}
 
 	static Gecko::Awaitable* HttpRequest_StartToFile(const std::string& Path, HttpRequest* Req)
 	{
+		if (Req->HasStarted())
+		{
+			Throw("Request has already started");
+			return nullptr;
+		}
 		if (not StartRequestToFile(Path, Req))
 		{
-			if (auto Ctx = asGetActiveContext()) Ctx->SetException("The request has already been started");
+			Throw(ToStr(Req->Error()));
 			return nullptr;
 		}
 		return new HttpRequestAwaitable(Req);
@@ -527,7 +541,11 @@ namespace Gecko::Exports::Net
 	since   v1.0.0
 	!CompatMeta
 	*/
-	NET_HTTPREQUEST_METHOD("bool Finished()", asMETHOD(HttpRequest, Finished), asCALL_THISCALL);
+	static bool HttpRequest_Finished(HttpRequest* Req)
+	{
+		return RequireStarted(Req) and Req->Finished();
+	}
+	NET_HTTPREQUEST_METHOD("bool Finished()", asFUNCTION(HttpRequest_Finished), asCALL_CDECL_OBJLAST);
 
 	/*
 	!CompatMeta
@@ -610,12 +628,7 @@ namespace Gecko::Exports::Net
 	*/
 	static void HttpRequest_Cancel(HttpRequest* Req)
 	{
-		if (!Req->HasStarted())
-		{
-			if (auto Ctx = asGetActiveContext()) Ctx->SetException("The request has not been started");
-			return;
-		}
-		Req->Cancel();
+		if (RequireStarted(Req)) Req->Cancel();
 	}
 	NET_HTTPREQUEST_METHOD("void Cancel()", asFUNCTION(HttpRequest_Cancel), asCALL_CDECL_OBJLAST);
 
@@ -630,19 +643,23 @@ namespace Gecko::Exports::Net
 	since   v1.0.0
 	!CompatMeta
 	*/
-	static std::string HttpRequest_ResponseHeader(const std::string& Key, HttpRequest* Req)
+	static std::string FindResponseHeader(const std::string& Key, const HttpRequest* Req)
 	{
-		if (!Req->Finished()) return "";
-
 		std::u8string LowerKey = FromStr(Key);
 		for (char8_t& Char : LowerKey)
 		{
 			if (Char >= u8'A' && Char <= u8'Z') Char = (char8_t)(Char | 32);
 		}
 
-		auto Header = Req->ResponseHeadersOut.find(LowerKey);
-		if (Header == Req->ResponseHeadersOut.end()) return "";
+		const HttpHeaders& Headers = Req->Output().ResponseHeaders;
+		auto Header = Headers.find(LowerKey);
+		if (Header == Headers.end()) return "";
 		return ToStr(Header->second);
+	}
+
+	static std::string HttpRequest_ResponseHeader(const std::string& Key, HttpRequest* Req)
+	{
+		return RequireFinished(Req) ? FindResponseHeader(Key, Req) : std::string();
 	}
 	NET_HTTPREQUEST_METHOD("string ResponseHeader(const string&in key)", asFUNCTION(HttpRequest_ResponseHeader), asCALL_CDECL_OBJLAST);
 
@@ -659,8 +676,7 @@ namespace Gecko::Exports::Net
 	*/
 	static std::string HttpRequest_String(HttpRequest* Req)
 	{
-		if (!Req->Finished()) return "";
-		return FromBytes(Req->DataOut);
+		return RequireFinished(Req) ? FromBytes(Req->Output().DataOut) : std::string();
 	}
 	NET_HTTPREQUEST_METHOD("string String()", asFUNCTION(HttpRequest_String), asCALL_CDECL_OBJLAST);
 
@@ -675,22 +691,18 @@ namespace Gecko::Exports::Net
 	since   v1.0.0
 	!CompatMeta
 	*/
+	static bool SaveOutput(const std::string& Path, const HttpRequest* Req)
+	{
+		const std::vector<uint8_t>& Data = Req->Output().DataOut;
+		std::ofstream File(std::filesystem::path(FromStr(Path)), std::ios::binary | std::ios::out);
+		File.write((const char*)Data.data(), (std::streamsize)Data.size());
+		File.close();
+		return not File.fail();
+	}
+
 	static void HttpRequest_SaveToFile(const std::string& Path, HttpRequest* Req)
 	{
-		if (!Req->Finished())
-		{
-			// TODO: Raise an exception here and elsewhere
-			return;
-		}
-
-		std::ofstream File(std::filesystem::path(FromStr(Path)), std::ios::binary | std::ios::out);
-		if (!File.is_open())
-		{
-			return;
-		}
-
-		File.write((const char*)Req->DataOut.data(), (std::streamsize)Req->DataOut.size());
-		if (!File.good()) return;
+		if (RequireFinished(Req) and not SaveOutput(Path, Req)) Throw("Could not write to the file: " + Path);
 	}
 	NET_HTTPREQUEST_METHOD("void SaveToFile(const string&in path)", asFUNCTION(HttpRequest_SaveToFile), asCALL_CDECL_OBJLAST);
 
@@ -707,7 +719,9 @@ namespace Gecko::Exports::Net
 	*/
 	static MemoryBuffer* HttpRequest_Buffer(HttpRequest* Req)
 	{
-		return new MemoryBuffer(Req->DataOut.data(), Req->DataOut.size());
+		if (not RequireFinished(Req)) return nullptr;
+		const std::vector<uint8_t>& Data = Req->Output().DataOut;
+		return new MemoryBuffer(Data.data(), Data.size());
 	}
 	NET_HTTPREQUEST_METHOD("MemoryBuffer@+ Buffer()", asFUNCTION(HttpRequest_Buffer), asCALL_CDECL_OBJLAST);
 
@@ -1032,20 +1046,20 @@ namespace TwinkieX::Net
 	{
 		HeaderMap Out;
 		if (not Impl) return Out;
-		for (const auto& Header : RequestOf(Impl)->ReqHeadersInOut) Out[GN::ToStr(Header.first)] = GN::ToStr(Header.second);
+		for (const auto& Header : RequestOf(Impl)->RequestHeaders) Out[GN::ToStr(Header.first)] = GN::ToStr(Header.second);
 		return Out;
 	}
 
 	void HttpRequest::SetHeaders(const HeaderMap& Headers)
 	{
 		if (not Impl) return;
-		RequestOf(Impl)->ReqHeadersInOut.clear();
-		for (const auto& Header : Headers) RequestOf(Impl)->ReqHeadersInOut[LowerKey(Header.first)] = GN::FromStr(Header.second);
+		RequestOf(Impl)->RequestHeaders.clear();
+		for (const auto& Header : Headers) RequestOf(Impl)->RequestHeaders[LowerKey(Header.first)] = GN::FromStr(Header.second);
 	}
 
 	void HttpRequest::SetHeader(const std::string& Key, const std::string& Content)
 	{
-		if (Impl) RequestOf(Impl)->ReqHeadersInOut[LowerKey(Key)] = GN::FromStr(Content);
+		if (Impl) RequestOf(Impl)->RequestHeaders[LowerKey(Key)] = GN::FromStr(Content);
 	}
 
 	Awaitable HttpRequest::Start()
@@ -1066,10 +1080,10 @@ namespace TwinkieX::Net
 	int64_t HttpRequest::ProgressDownloadTotal() const { return Impl ? GN::HttpRequest_ProgressDownloadTotal(RequestOf(Impl)) : 0; }
 	int64_t HttpRequest::ProgressUpload() const { return Impl ? GN::HttpRequest_ProgressUpload(RequestOf(Impl)) : 0; }
 	int64_t HttpRequest::ProgressUploadTotal() const { return Impl ? GN::HttpRequest_ProgressUploadTotal(RequestOf(Impl)) : 0; }
-	void HttpRequest::Cancel() { if (Impl) GN::HttpRequest_Cancel(RequestOf(Impl)); }
+	void HttpRequest::Cancel() { if (Impl) RequestOf(Impl)->Cancel(); }
 
-	int32_t HttpRequest::ResponseCode() const { return Impl ? GN::HttpRequest_ResponseCode(RequestOf(Impl)) : 0; }
-	std::string HttpRequest::Error() const { return Impl ? GN::HttpRequest_Error(RequestOf(Impl)) : std::string(); }
+	int32_t HttpRequest::ResponseCode() const { return Impl ? RequestOf(Impl)->Output().StatusCode : 0; }
+	std::string HttpRequest::Error() const { return Impl ? GN::ToStr(RequestOf(Impl)->Error()) : std::string(); }
 
 	HeaderMap HttpRequest::ResponseHeaders() const
 	{
@@ -1079,11 +1093,11 @@ namespace TwinkieX::Net
 		return Out;
 	}
 
-	std::string HttpRequest::ResponseHeader(const std::string& Key) const { return Impl ? GN::HttpRequest_ResponseHeader(Key, RequestOf(Impl)) : std::string(); }
-	std::string HttpRequest::String() const { return Impl ? GN::HttpRequest_String(RequestOf(Impl)) : std::string(); }
+	std::string HttpRequest::ResponseHeader(const std::string& Key) const { return Impl ? GN::FindResponseHeader(Key, RequestOf(Impl)) : std::string(); }
+	std::string HttpRequest::String() const { return Impl ? GN::FromBytes(RequestOf(Impl)->Output().DataOut) : std::string(); }
 	TwinkieX::Json::Value HttpRequest::Json() const { return TwinkieX::Json::Parse(String()); }
-	void HttpRequest::SaveToFile(const std::string& Path) const { if (Impl) GN::HttpRequest_SaveToFile(Path, RequestOf(Impl)); }
-	std::vector<uint8_t> HttpRequest::Buffer() const { return Impl ? RequestOf(Impl)->DataOut : std::vector<uint8_t>(); }
+	bool HttpRequest::SaveToFile(const std::string& Path) const { return Impl and RequestOf(Impl)->HasStarted() and RequestOf(Impl)->Finished() and GN::SaveOutput(Path, RequestOf(Impl)); }
+	std::vector<uint8_t> HttpRequest::Buffer() const { return Impl ? RequestOf(Impl)->Output().DataOut : std::vector<uint8_t>(); }
 
 	std::vector<FormPair> ParseUrlEncodedForm(const std::string& Input)
 	{

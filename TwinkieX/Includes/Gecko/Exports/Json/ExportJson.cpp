@@ -22,6 +22,11 @@ namespace Gecko::Exports::Json
 #define JSON_FN(Decl_, Fn_) GECKO_EXPORT_FN(s_Exports, "Json", Decl_, Fn_)
 #define JSON_METHOD(Decl_, Fn_) GECKO_EXPORT_METHOD(s_Exports, "Json", "Value", Decl_, asFUNCTION(Fn_), asCALL_CDECL_OBJLAST)
 
+	static void Warn(const std::string& Message)
+	{
+		LoggertAngelscript.warn(std::u8string(Message.begin(), Message.end()));
+	}
+
 	static void Throw(const std::string& Message)
 	{
 		if (auto Ctx = asGetActiveContext()) Ctx->SetException(Message.c_str());
@@ -410,8 +415,9 @@ namespace Gecko::Exports::Json
 	{
 		std::string Error;
 		Value* Root = Parse(Source, Error);
-		if (not Root) Throw("Json parse error: " + Error);
-		return Root;
+		if (Root) return Root;
+		Warn("Json parse error: " + Error);
+		return new Value();
 	}
 	JSON_FN("Value@ Parse(const string&in json)", ParseAs);
 
@@ -433,14 +439,15 @@ namespace Gecko::Exports::Json
 		}
 		else if (not Gecko::ReadScriptFile(Path, Data))
 		{
-			Throw("Could not open the Json file " + Filename);
-			return nullptr;
+			Warn("Could not open the Json file " + Filename);
+			return new Value();
 		}
 
 		std::string ParseError;
 		Value* Root = Parse(std::string_view((const char*)Data.data(), Data.size()), ParseError);
-		if (not Root) Throw(std::format("Json parse error in {}: {}", Filename, ParseError));
-		return Root;
+		if (Root) return Root;
+		Warn(std::format("Json parse error in {}: {}", Filename, ParseError));
+		return new Value();
 	}
 	JSON_FN("Value@ FromFile(const string&in filename)", FromFileAs);
 
@@ -576,6 +583,12 @@ namespace Gecko::Exports::Json
 		return Retained(Self);
 	}
 	JSON_METHOD("Json::Value@ opAssign(const Json::Value&in)", AssignAs);
+
+	static std::string& AssignToString(const Value& Other, std::string* Self) { return *Self = ToStringAs(&Other); }
+	GECKO_EXPORT_METHOD(s_Exports, "", "string", "string& opAssign(const Json::Value&in)", asFUNCTION(AssignToString), asCALL_CDECL_OBJLAST);
+
+	static std::string& AddToString(const Value& Other, std::string* Self) { return *Self += ToStringAs(&Other); }
+	GECKO_EXPORT_METHOD(s_Exports, "", "string", "string& opAddAssign(const Json::Value&in)", asFUNCTION(AddToString), asCALL_CDECL_OBJLAST);
 
 	static bool Contains(const Value* Tree, const Value* Node)
 	{

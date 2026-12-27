@@ -262,18 +262,7 @@ namespace Gecko::Exports::Reflection
 	*/
 	std::string Reflection_MwClassInfo_get_Description(CMwClassInfo* Class)
 	{
-		if (Class->Description)
-		{
-			if (*Class->Description)
-			{
-				return *Class->Description;
-			}
-			return "";
-		}
-		else
-		{
-			return "";
-		}
+		return Class->Description && Class->Description->Text ? Class->Description->Text : "";
 	}
 	REFLECTION_METHOD("MwClassInfo", "string get_Description() const property", asFUNCTION(Reflection_MwClassInfo_get_Description), asCALL_CDECL_OBJFIRST);
 #endif
@@ -477,6 +466,8 @@ namespace TwinkieX::Reflection
 
 	MwClassInfo* TypeOf(CMwNod* Nod) { return GR::Reflection_TypeOf(Nod); }
 	int32_t GetRefCount(CMwNod* Nod) { return GR::Reflection_GetRefCount(Nod); }
+	void AddRef(CMwNod* Nod) { gTwinkie.TrackmaniaMgr.AddRefNod(Nod); }
+	void Release(CMwNod* Nod) { gTwinkie.TrackmaniaMgr.ReleaseNod(Nod); }
 
 	void ExploreNod(CMwNod* Nod)
 	{

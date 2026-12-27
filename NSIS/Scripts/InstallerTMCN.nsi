@@ -1,6 +1,7 @@
 !include "MUI2.nsh"
 !include "Redist.nsh"
 !include "Plugins.nsh"
+!include "PatchedExes.nsh"
 
 Name "TwinkieX for TMCN"
 OutFile "Output/TwinkieXTMCN.exe"
@@ -21,11 +22,10 @@ Section ""
     File "..\..\Builds\x64\Release\TwinkieX64.pdb"
     File "..\..\Builds\x64\Release\dinput8.pdb"
     File "..\ReleaseDeps\TMCN\discord_game_sdk.dll"
-    File "..\ReleaseDeps\TMCN\TrackmaniaCN.exe"
-    File "..\ReleaseDeps\TMCN\TrackmaniaUS.exe"
-    File "..\ReleaseDeps\TMCN\README.txt"
+    !insertmacro InstallPatchedExes
     !insertmacro InstallRedist x64
     !insertmacro InstallPlugins
+    !insertmacro InstallGamePlugins TMCN
     SetOutPath "$DOCUMENTS\TwinkieX\"
     File /r "..\ReleaseDeps\DocumentsFolder\Fonts"
 SectionEnd

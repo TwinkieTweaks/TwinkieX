@@ -1,0 +1,7 @@
+[meta]
+name = "Discord Rich Presence"
+author = "Openplanet & TwinkieTweaks"
+category = "Utilities"
+
+[script]
+imports = [ "Dialogs.as" ]

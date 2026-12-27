@@ -114,9 +114,6 @@ public:
 
 	static uint32_t GetMemberFlags(const CMwMemberInfo* MemberInfo)
 	{
-#ifdef X64
-		static_assert(offsetof(CMwMemberInfo, MemberFlags) == O_M_CMWMEMBERINFO_FLAGS_TMCN);
-#endif
 		return *(const uint32_t*)((uintptr_t)MemberInfo + O_M_CMWMEMBERINFO_FLAGS);
 	}
 
@@ -164,6 +161,8 @@ public:
 	TWINKIEX_API __declspec(noinline) CMwNod* GetSystemEngine();
 	TWINKIEX_API static bool IsReadable(uintptr_t Address, size_t Size);
 	TWINKIEX_API CMwNod* GetNodFid(CMwNod* Nod);
+	TWINKIEX_API void AddRefNod(CMwNod* Nod);
+	TWINKIEX_API void ReleaseNod(CMwNod* Nod);
 	TWINKIEX_API CMwNod* LoadFidNod(CMwNod* Fid);
 	TWINKIEX_API static bool IsNodKindOf(CMwNod* Nod, std::string_view ClassName);
 

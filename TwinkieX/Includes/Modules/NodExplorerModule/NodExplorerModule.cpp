@@ -5,6 +5,7 @@
 #include <ModuleApi/Trackmania.h>
 #include <Gecko/Exports/Fids/Fids.h>
 #include <Gecko/Exports/Trackmania/Trackmania.h>
+#include <Gecko/Exports/Trackmania/GameEnums.h>
 #include <format>
 #include <array>
 #include <functional>
@@ -130,6 +131,47 @@ static void PreviewGameString(const std::string& Value)
 	}
 
 	TextTrackmania(Value.c_str(), TrackmaniaText::TextSyntax::Game);
+}
+
+static std::string EnumTypeName(const CMwMemberInfo* MemberInfo)
+{
+	const char* Name = MemberInfo->GetEnumView().TypeName;
+	return Name and *Name ? Name : g_MemberTypeSignatures[CMwMemberInfo::NATURAL];
+}
+
+static std::string FormatEnum(uint32_t Value, const CMwMemberInfo* MemberInfo)
+{
+	const char* Name = MemberInfo ? MemberInfo->GetEnumView().GetValueName(Value) : nullptr;
+	return Name and *Name ? std::format("{} ({})", Name, Value) : std::format("{}", Value);
+}
+
+static bool InputEnum(const char* Label, uint32_t& Value, const CMwMemberInfo* MemberInfo)
+{
+	CMwEnumView View = MemberInfo ? MemberInfo->GetEnumView() : CMwEnumView{};
+	if (not View.ValueCount) return InputInt(Label, (int*)&Value);
+
+	bool Changed = false;
+	if (not BeginCombo(Label, FormatEnum(Value, MemberInfo).c_str())) return false;
+	for (uint32_t Idx = 0; Idx < View.ValueCount; Idx++)
+	{
+		PushID((int)Idx);
+		if (Selectable(FormatEnum(Idx, MemberInfo).c_str(), Idx == Value))
+		{
+			Value = Idx;
+			Changed = true;
+		}
+		if (Idx == Value) SetItemDefaultFocus();
+		PopID();
+	}
+	EndCombo();
+	return Changed;
+}
+
+template<typename T>
+static void EditEnumElement(const char* Label, uint8_t* Element, const CMwMemberInfo* MemberInfo)
+{
+	uint32_t Value = *(const T*)Element;
+	if (InputEnum(Label, Value, MemberInfo)) *(T*)Element = (T)Value;
 }
 
 static uint32_t ValueElementSize(CMwMemberInfo::EType Type)
@@ -389,29 +431,22 @@ namespace
 		return true;
 	}
 
-#ifdef X64
 	template<typename T>
 	bool EditEnum(TwinkTrackmania* Twinkie, CMwNod* Nod, CMwMemberInfo* Member, bool IsNodImpersistent, const std::string& Label)
 	{
-		T* Value = Twinkie->ParamGet<T>(Nod, Member, IsNodImpersistent);
-		if (!Value) return false;
+		T* Current = Twinkie->ParamGet<T>(Nod, Member, IsNodImpersistent);
+		if (!Current) return false;
 
-		auto MemberAsEnum = (CMwMemberInfoEnum*)Member;
-		std::string FullLabel = MemberAsEnum->EnumTypeName ? std::format("{} {}", MemberAsEnum->EnumTypeName, Label) : Label;
-		int CurrentItem = (int)*Value;
-
-		bool Changed = MemberAsEnum->EnumValueNames
-			? Combo(FullLabel.c_str(), &CurrentItem, MemberAsEnum->EnumValueNames, MemberAsEnum->EnumValueNamesLength)
-			: InputInt(FullLabel.c_str(), &CurrentItem);
-
-		if (Changed)
+		const char* TypeName = Member->GetEnumView().TypeName;
+		std::string FullLabel = TypeName and *TypeName ? std::format("{} {}", TypeName, Label) : Label;
+		uint32_t Value = *Current;
+		if (InputEnum(FullLabel.c_str(), Value, Member))
 		{
-			T NewValue = (T)CurrentItem;
+			T NewValue = (T)Value;
 			Twinkie->ParamSet(Nod, Member, &NewValue, IsNodImpersistent);
 		}
 		return true;
 	}
-#endif
 }
 
 bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo, const std::string& FancyMemberName, const std::string& NodName, CMwClassInfo* ClassInfo, bool IsNodImpersistent, bool& IgnoreRightClicks)
@@ -443,6 +478,9 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 	else
 	{
 		ElementTypeName = g_MemberTypeSignatures[Type.Element];
+#ifdef X64
+		if (CMwMemberInfo::IsEnum(Type.Element)) ElementTypeName = EnumTypeName(MemberInfo);
+#endif
 	}
 
 	std::string ArrayLabel = std::format("{}<{}> {}", GetArrayKindName(Type.Kind), ElementTypeName, FancyMemberName);
@@ -503,8 +541,15 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 		{
 			ElementName = ((CMwMemberInfoClassArray*)MemberInfo)->GetElementNameSingular();
 		}
+#ifdef X64
+		if (CMwMemberInfo::IsEnumArray(MemberInfo->GetType()))
+		{
+			const char* Singular = ((CMwMemberInfoEnumArray*)MemberInfo)->ElementNameSingular;
+			if (Singular and *Singular) ElementName = Singular;
+		}
+#endif
 
-		if (ElementIsValue and View.Ptr) RenderValueArray(Type.Element, View.Ptr, View.Count, View.Stride, ElementName, not EditReadOnly and TwinkTrackmania::IsReadOnly(MemberInfo));
+		if (ElementIsValue and View.Ptr) RenderValueArray(Type.Element, View.Ptr, View.Count, View.Stride, ElementName, not EditReadOnly and TwinkTrackmania::IsReadOnly(MemberInfo), MemberInfo);
 
 		for (uint32_t Idx = 0; not ElementIsValue and View.Ptr and Idx < View.Count; Idx++)
 		{
@@ -524,14 +569,14 @@ bool NodExplorerModule::RenderArrayMember(CMwNod* Nod, CMwMemberInfo* MemberInfo
 	return true;
 }
 
-void NodExplorerModule::RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Element, const std::string& Label, bool ReadOnly)
+void NodExplorerModule::RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Element, const std::string& Label, bool ReadOnly, CMwMemberInfo* MemberInfo)
 {
 	using enum CMwMemberInfo::EType;
 	const char* ElementLabel = Label.c_str();
 
 	if (ReadOnly)
 	{
-		std::optional<std::string> Formatted = FormatValue(Type, Element, nullptr);
+		std::optional<std::string> Formatted = FormatValue(Type, Element, MemberInfo);
 		if (Formatted)
 		{
 			Text("%s = %s", ElementLabel, Formatted->c_str());
@@ -557,8 +602,10 @@ void NodExplorerModule::RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Ele
 	case INT:
 		InputScalar(ElementLabel, ImGuiDataType_S32, Element);
 		break;
-	case NATURAL:
 	case ENUM:
+		EditEnumElement<uint32_t>(ElementLabel, Element, MemberInfo);
+		break;
+	case NATURAL:
 		InputScalar(ElementLabel, ImGuiDataType_U32, Element);
 		break;
 	case REAL:
@@ -625,15 +672,19 @@ void NodExplorerModule::RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Ele
 	case NAT3:
 		InputScalarN(ElementLabel, ImGuiDataType_U32, Element, 3);
 		break;
-	case NAT8:
 	case ENUM8:
+		EditEnumElement<uint8_t>(ElementLabel, Element, MemberInfo);
+		break;
+	case ENUM16:
+		EditEnumElement<uint16_t>(ElementLabel, Element, MemberInfo);
+		break;
+	case NAT8:
 		InputScalar(ElementLabel, ImGuiDataType_U8, Element);
 		break;
 	case INT8:
 		InputScalar(ElementLabel, ImGuiDataType_S8, Element);
 		break;
 	case NAT16:
-	case ENUM16:
 		InputScalar(ElementLabel, ImGuiDataType_U16, Element);
 		break;
 	case INT16:
@@ -649,12 +700,12 @@ void NodExplorerModule::RenderArrayValue(CMwMemberInfo::EType Type, uint8_t* Ele
 	}
 }
 
-void NodExplorerModule::RenderValueArray(CMwMemberInfo::EType Type, uint8_t* Ptr, uint32_t Count, uint32_t Stride, const std::string& ElementName, bool ReadOnly)
+void NodExplorerModule::RenderValueArray(CMwMemberInfo::EType Type, uint8_t* Ptr, uint32_t Count, uint32_t Stride, const std::string& ElementName, bool ReadOnly, CMwMemberInfo* MemberInfo)
 {
 	auto RenderAt = [&](uint32_t Idx)
 	{
 		PushID((int)Idx);
-		RenderArrayValue(Type, Ptr + (size_t)Idx * Stride, std::format("{}[{}]", ElementName, Idx), ReadOnly);
+		RenderArrayValue(Type, Ptr + (size_t)Idx * Stride, std::format("{}[{}]", ElementName, Idx), ReadOnly, MemberInfo);
 		PopID();
 	};
 
@@ -713,16 +764,7 @@ std::optional<std::string> NodExplorerModule::FormatValue(CMwMemberInfo::EType T
 	case REALRANGE:
 		return std::format("{}", *(const float*)Value);
 	case ENUM:
-	{
-		uint32_t EnumValue = *(const uint32_t*)Value;
-#ifdef X64
-		auto MemberAsEnum = (CMwMemberInfoEnum*)MemberInfo;
-		if (MemberInfo and MemberAsEnum->EnumValueNames and EnumValue < (uint32_t)MemberAsEnum->EnumValueNamesLength and MemberAsEnum->EnumValueNames[EnumValue]) return std::format("{} ({})", MemberAsEnum->EnumValueNames[EnumValue], EnumValue);
-#else
-		(void)MemberInfo;
-#endif
-		return std::format("{}", EnumValue);
-	}
+		return FormatEnum(*(const uint32_t*)Value, MemberInfo);
 	case ID:
 	{
 		uint32_t Id = *(const uint32_t*)Value;
@@ -765,13 +807,9 @@ std::optional<std::string> NodExplorerModule::FormatValue(CMwMemberInfo::EType T
 	case INT16:
 		return std::format("{}", *(const int16_t*)Value);
 	case ENUM8:
+		return FormatEnum(*Value, MemberInfo);
 	case ENUM16:
-	{
-		uint32_t EnumValue = Type == ENUM8 ? *Value : *(const uint16_t*)Value;
-		auto MemberAsEnum = (CMwMemberInfoEnum*)MemberInfo;
-		if (MemberInfo and MemberAsEnum->EnumValueNames and EnumValue < (uint32_t)MemberAsEnum->EnumValueNamesLength and MemberAsEnum->EnumValueNames[EnumValue]) return std::format("{} ({})", MemberAsEnum->EnumValueNames[EnumValue], EnumValue);
-		return std::format("{}", EnumValue);
-	}
+		return FormatEnum(*(const uint16_t*)Value, MemberInfo);
 	case RGBACOLOR:
 		return std::format("0x{:08X}", *(const uint32_t*)Value);
 #endif
@@ -790,13 +828,7 @@ bool NodExplorerModule::RenderReadOnlyMember(CMwNod* Nod, CMwMemberInfo* MemberI
 	if (!Formatted) return false;
 
 	std::string TypeName = g_MemberTypeSignatures[Type];
-#ifdef X64
-	if (Type == CMwMemberInfo::ENUM or Type == CMwMemberInfo::ENUM8 or Type == CMwMemberInfo::ENUM16)
-	{
-		auto MemberAsEnum = (CMwMemberInfoEnum*)MemberInfo;
-		if (MemberAsEnum->EnumTypeName) TypeName = MemberAsEnum->EnumTypeName;
-	}
-#endif
+	if (CMwMemberInfo::IsEnum(Type)) TypeName = EnumTypeName(MemberInfo);
 
 	Text("%s %s = %s", TypeName.c_str(), FancyMemberName.c_str(), Formatted->c_str());
 
@@ -925,11 +957,10 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 						case CMwMemberInfoProc::Type::CLASS:
 							return ClassIDToInfo.contains(Type.AdditionalInfo) ? std::string(ClassIDToInfo[Type.AdditionalInfo]->ClassName) + "@" : std::format("0x{:x}@", Type.AdditionalInfo);
 						case CMwMemberInfoProc::Type::ENUM:
-							return 
-#ifdef X64
-								EnumIDToInfo.contains(Type.AdditionalInfo) ? std::string(EnumIDToInfo[Type.AdditionalInfo]->EnumName) : 
-#endif
-								std::format("enum<0x{:x}", Type.AdditionalInfo);
+						{
+							std::string EnumType = Gecko::Exports::Trackmania::GameEnums::ParamType(Type.AdditionalInfo);
+							return not EnumType.empty() ? EnumType : g_MemberTypeSignatures[CMwMemberInfo::NATURAL];
+						}
 						}
 						return std::format("?<{}>", (uint32_t)Type.Kind);
 						};
@@ -1008,11 +1039,7 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 
 				case CMwMemberInfo::ACTION:
 				{
-					const auto* MemberInfoAction = static_cast<const CMwMemberInfoAction*>(MemberInfo);
-					if (Button(FancyMemberName.c_str()))
-					{
-						MemberInfoAction->Action(Nod);
-					}
+					if (Button(FancyMemberName.c_str())) TwinkieX::Trackmania::CallAction(Nod, MemberInfo->GetName());
 					break;
 				}
 
@@ -1226,43 +1253,16 @@ void NodExplorerModule::RenderNod(CMwNod* Nod, const std::string NodName, CMwMem
 					}
 					break;
 				}
+#endif
 
 				case CMwMemberInfo::ENUM:
 				{
-					CMwMemberInfoEnum* MemberAsEnum = (CMwMemberInfoEnum*)MemberInfo;
-					int* CurrentItem = Twinkie->ParamGet<int>(Nod, MemberInfo, IsNodImpersistent);
-					if (!CurrentItem) goto RerenderMember;
-					int CurrentItemV = *CurrentItem;
-					if (MemberAsEnum->EnumValueNames)
-					{
-						if (Combo((MemberAsEnum->EnumTypeName + (" " + FancyMemberName)).c_str(), &CurrentItemV, MemberAsEnum->EnumValueNames, MemberAsEnum->EnumValueNamesLength))
-						{
-							Twinkie->ParamSet(Nod, MemberInfo, &CurrentItemV, IsNodImpersistent);
-						}
-					}
-					else if (MemberAsEnum->EnumTypeName)
-					{
-						if (InputInt((MemberAsEnum->EnumTypeName + (" " + FancyMemberName)).c_str(), &CurrentItemV))
-						{
-							Twinkie->ParamSet(Nod, MemberInfo, &CurrentItemV, IsNodImpersistent);
-						}
-					}
-					else
-					{
-						if (InputInt(FancyMemberName.c_str(), &CurrentItemV))
-						{
-							Twinkie->ParamSet(Nod, MemberInfo, &CurrentItemV, IsNodImpersistent);
-						}
-					}
+					if (!EditEnum<uint32_t>(Twinkie, Nod, MemberInfo, IsNodImpersistent, FancyMemberName)) goto RerenderMember;
 					break;
 				}
-#endif
 
 				case CMwMemberInfo::NATURAL:
 				case CMwMemberInfo::INT:
-#ifdef X86
-				case CMwMemberInfo::ENUM:
-#endif
 				{
 					int* Int = Twinkie->ParamGet<int>(Nod, MemberInfo, IsNodImpersistent);
 					if (!Int) goto RerenderMember;
@@ -1660,6 +1660,9 @@ void NodExplorerModule::RenderNodInfoMemberInfo()
 	}
 	{
 		std::string Copyable = g_MemberTypeNames[(size_t)MemberInfo->GetType()];
+#ifdef X64
+		if (CMwMemberInfo::IsEnumArray(MemberInfo->GetType())) Copyable = std::format("{}<{}>", Copyable.substr(0, Copyable.find('<')), EnumTypeName(MemberInfo));
+#endif
 		if (Selectable((std::string("Copy: ") + Copyable + "").c_str()))
 		{
 			SetClipboardText(Copyable.c_str());
@@ -1860,6 +1863,11 @@ ContinueAfterRender:
 
 void NodExplorerModule::Explore(const std::string& TabName, CMwNod* Nod, CMwClassInfo* ClassInfo)
 {
+	if (not Enabled)
+	{
+		Loggert->warn(LogFormat("The {} module is disabled, so {} wasn't opened", Name, TabName));
+		return;
+	}
 	Explored.push_back({ TabName, Nod, ClassInfo, NextExploredId++, true });
 	Visible = true;
 }

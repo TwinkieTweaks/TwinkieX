@@ -94,20 +94,17 @@ void TwinkLogs::Render()
 	End();
 }
 
-void TwinkLogs::UpdateLogFileLoc(std::filesystem::path& DocumentsFolderLoc)
+void TwinkLogs::OpenLogFile(const std::filesystem::path& Folder, const std::filesystem::path& PreviousFolder)
 {
-	auto LogFileLoc = DocumentsFolderLoc / std::format("TwinkieX\\Twinkie{}.log", GetGameName());
+	std::string Name = std::format("Twinkie{}.log", GetGameName());
+	std::string OldName = std::format("Twinkie{}-Old.log", GetGameName());
 
-	if (std::filesystem::exists(LogFileLoc))
-	{
-		std::filesystem::rename(LogFileLoc, DocumentsFolderLoc / std::format("TwinkieX\\Twinkie{}-Old.log", GetGameName()));
-	}
-	else
-	{
-		std::ofstream(LogFileLoc).close();
-	}
+	std::error_code Error;
+	std::filesystem::rename(PreviousFolder / OldName, Folder / OldName, Error);
+	std::filesystem::rename(PreviousFolder / Name, Folder / Name, Error);
+	std::filesystem::rename(Folder / Name, Folder / OldName, Error);
 
-	LogFile.open(LogFileLoc, std::ios::out);
+	LogFile.open(Folder / Name, std::ios::out, _SH_DENYWR);
 
 	std::lock_guard Lock(ILoggert::Mutex());
 	for (auto& Loggert : Loggerts)

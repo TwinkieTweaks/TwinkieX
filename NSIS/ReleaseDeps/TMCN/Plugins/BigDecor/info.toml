@@ -1,0 +1,10 @@
+[meta]
+name = "Big decors"
+author = "Openplanet & TwinkieTweaks"
+category = "Map Editor"
+
+[game]
+supported_games = [ "TMCN" ]
+
+[script]
+imports = [ "EditorAccess.as" ]

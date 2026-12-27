@@ -23,6 +23,7 @@ Section ""
     File "..\ReleaseDeps\TMU\discord_game_sdk.dll"
     !insertmacro InstallRedist x86
     !insertmacro InstallPlugins
+    !insertmacro InstallGamePlugins TMU
     SetOutPath "$DOCUMENTS\TwinkieX\"
     File /r "..\ReleaseDeps\DocumentsFolder\Fonts"
 SectionEnd

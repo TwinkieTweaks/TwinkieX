@@ -94,10 +94,11 @@ namespace Gecko::Exports::Meta
 		return Array;
 	}
 
-	static PluginType TypeOf(const Script& Plugin)
+	static PluginType TypeOf(const std::filesystem::path& Path)
 	{
 		std::error_code Error;
-		return std::filesystem::is_directory(Plugin.ScriptPath, Error) ? PluginType::Folder : PluginType::Zip;
+		if (std::filesystem::is_directory(Path, Error)) return PluginType::Folder;
+		return ScriptManager::IsPluginScript(Path) ? PluginType::Legacy : PluginType::Zip;
 	}
 
 	static bool IsLoaded(const Script& Plugin)
@@ -112,7 +113,7 @@ namespace Gecko::Exports::Meta
 	}
 
 	static std::string Plugin_GetID(Script* Self) { return ToStr(Self->Id); }
-	static PluginType Plugin_GetType(Script* Self) { return TypeOf(*Self); }
+	static PluginType Plugin_GetType(Script* Self) { return TypeOf(Self->ScriptPath); }
 	static std::string Plugin_GetName(Script* Self) { return ToStr(Self->DisplayName); }
 	static std::string Plugin_GetAuthor(Script* Self) { return Self->Manifest.Author; }
 	static std::string Plugin_GetCategory(Script* Self) { return Self->Manifest.Category; }
@@ -284,22 +285,15 @@ namespace Gecko::Exports::Meta
 		{
 			Known.push_back(Plugin.ScriptPath);
 			if (IsLoaded(Plugin)) continue;
-			Infos.push_back({ ToStr(Plugin.ScriptPath.u8string()), ToStr(Plugin.Id), SourceOf(Plugin), TypeOf(Plugin) });
+			Infos.push_back({ ToStr(Plugin.ScriptPath.u8string()), ToStr(Plugin.Id), SourceOf(Plugin), TypeOf(Plugin.ScriptPath) });
 		}
 
-		for (bool FromApplicationFolder : { true, false })
+		for (const PluginFile& File : TheScriptManager->FindPluginFiles())
 		{
-			std::error_code Error;
-			const std::filesystem::path& Folder = FromApplicationFolder ? TheScriptManager->ApplicationScriptsPath : TheScriptManager->UserScriptsPath;
-			if (not FromApplicationFolder) Folders::Ensure(Folder);
-			for (const auto& Entry : std::filesystem::directory_iterator(Folder, Error))
-			{
-				bool IsFolder = Entry.is_directory(Error);
-				if (not IsFolder and Entry.path().extension() != ".op") continue;
-				if (std::any_of(Known.begin(), Known.end(), [&Entry](const std::filesystem::path& Path) { std::error_code Same; return std::filesystem::equivalent(Path, Entry.path(), Same); })) continue;
-				std::filesystem::path Id = IsFolder ? Entry.path().filename() : Entry.path().stem();
-				Infos.push_back({ ToStr(Entry.path().u8string()), ToStr(Id.u8string()), FromApplicationFolder ? PluginSource::ApplicationFolder : PluginSource::UserFolder, IsFolder ? PluginType::Folder : PluginType::Zip });
-			}
+			if (std::any_of(Known.begin(), Known.end(), [&File](const std::filesystem::path& Path) { std::error_code Same; return std::filesystem::equivalent(Path, File.Path, Same); })) continue;
+			PluginType Type = TypeOf(File.Path);
+			std::filesystem::path Id = Type == PluginType::Folder ? File.Path.filename() : File.Path.stem();
+			Infos.push_back({ ToStr(File.Path.u8string()), ToStr(Id.u8string()), File.FromApplicationFolder ? PluginSource::ApplicationFolder : PluginSource::UserFolder, Type });
 		}
 		return Infos;
 	}
@@ -975,10 +969,10 @@ namespace Gecko::Exports::Meta
 		s_OverlayStylePath.clear();
 		s_OverlayStyleData.clear();
 
-		std::error_code Error;
 		Script* Plugin = Gecko::CallingScript();
+		std::filesystem::path Root = Plugin ? Gecko::PluginRootFolder(*Plugin) : std::filesystem::path();
 		if (Wanted.is_absolute()) s_OverlayStylePath = Wanted;
-		else if (Plugin and std::filesystem::is_directory(Plugin->ScriptPath, Error)) s_OverlayStylePath = Plugin->ScriptPath / Wanted;
+		else if (not Root.empty()) s_OverlayStylePath = Root / Wanted;
 		else if (not Gecko::ReadScriptFile(Wanted, s_OverlayStyleData))
 		{
 			LoggertAngelscript.warn(std::u8string((const char8_t*)std::format("Overlay style \"{}\" was not found", Path).c_str()));
@@ -994,7 +988,7 @@ namespace Gecko::Exports::Meta
 		if (s_OverlayStylePath.empty() and s_OverlayStyleData.empty())
 		{
 			if (not TheScriptManager) return;
-			std::filesystem::path Default = TheScriptManager->ApplicationScriptsPath.parent_path() / "DefaultStyle.toml";
+			std::filesystem::path Default = TheScriptManager->ApplicationPluginsPath.parent_path() / "DefaultStyle.toml";
 			std::error_code Error;
 			if (not std::filesystem::is_regular_file(Default, Error)) return;
 			s_OverlayStylePath = Default;
@@ -1029,10 +1023,12 @@ namespace Gecko::Exports::Meta
 	*/
 	static Script* LoadPlugin(const std::string& Path, PluginSource Source, PluginType Type)
 	{
-		if (not TheScriptManager or Type == PluginType::Legacy) return nullptr;
+		if (not TheScriptManager) return nullptr;
 		bool FromApplicationFolder = Source == PluginSource::ApplicationFolder;
 		std::filesystem::path File(std::u8string((const char8_t*)Path.data(), Path.size()));
-		if (File.is_relative()) File = (FromApplicationFolder ? TheScriptManager->ApplicationScriptsPath : TheScriptManager->UserScriptsPath) / File;
+		const std::filesystem::path& ApplicationFolder = Type == PluginType::Legacy ? TheScriptManager->ApplicationScriptsPath : TheScriptManager->ApplicationPluginsPath;
+		const std::filesystem::path& UserFolder = Type == PluginType::Legacy ? TheScriptManager->UserScriptsPath : TheScriptManager->UserPluginsPath;
+		if (File.is_relative()) File = (FromApplicationFolder ? ApplicationFolder : UserFolder) / File;
 		return TheScriptManager->LoadPlugin(File, FromApplicationFolder);
 	}
 	META_FN("Plugin@ LoadPlugin(const string&in path, PluginSource source, PluginType type)", LoadPlugin);
@@ -1092,7 +1088,7 @@ namespace Gecko::Exports::Meta
 		if (!Inserted) return false;
 
 		PluginIndex::Entry& Entry = It->second;
-		Entry.Item = { Id, Plugin_GetSourcePath(Plugin), TypeOf(*Plugin), SourceOf(*Plugin) };
+		Entry.Item = { Id, Plugin_GetSourcePath(Plugin), TypeOf(Plugin->ScriptPath), SourceOf(*Plugin) };
 		Entry.Dependencies = Plugin->Manifest.Dependencies;
 		Entry.Dependencies.insert(Entry.Dependencies.end(), Plugin->Manifest.OptionalDependencies.begin(), Plugin->Manifest.OptionalDependencies.end());
 		Entry.Blocks = Plugin->Manifest.Blocks;
