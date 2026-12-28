@@ -1,6 +1,6 @@
+Compatible with Openplanet 1.29.20. See https://twinkietweaks.github.io/TwinkieX/ for more details.
+
 Basic:
-- Perfected compatibility with Openplanet (see https://twinkietweaks.github.io/TwinkieX/)
-- Removed support for raw .as files
 - Removed built-in C++ support for rich presence in favour of (later implemented) Angelscript built-in plugin
 - Added .op, folder support
 - Added TwinkieXCore.json/TwinkieX.json exports of the script API and the game's classes (Documents\TwinkieX\Games\<game>)

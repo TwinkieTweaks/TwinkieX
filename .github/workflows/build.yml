@@ -112,8 +112,20 @@ jobs:
       - name: Download release notes
         run: wget https://raw.githubusercontent.com/TwinkieTweaks/TwinkieX/refs/heads/development/ReleaseNotes.md
 
+      - name: Get release title
+        id: title
+        run: |
+          Title="$GITHUB_REF_NAME"
+          Prerelease=false
+          if [[ "$Title" == *-* ]]; then Prerelease=true; fi
+          if [[ "$Title" =~ ^(v[0-9.]+)-pre\.([0-9]+)$ ]]; then Title="${BASH_REMATCH[1]} Pre-release ${BASH_REMATCH[2]}"; fi
+          echo "title=$Title" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$Prerelease" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ steps.title.outputs.title }}
+          prerelease: ${{ steps.title.outputs.prerelease }}
           files: installers/*
           body_path: ReleaseNotes.md
