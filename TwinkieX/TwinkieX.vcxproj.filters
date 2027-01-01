@@ -180,9 +180,6 @@
     <ClInclude Include="Includes\TMText\ImGuiTMText.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Includes\Modules\VehicleExplorerModule\VehicleExplorerModule.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="Exports\Exports.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -289,9 +286,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Includes\Modules\AboutModule\AboutModule.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Includes\Modules\InputDisplayModule\InputDisplayModule.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Includes\Version.h">
@@ -746,9 +740,6 @@
     <ClCompile Include="Includes\TMText\ImGuiTMText.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Includes\Modules\VehicleExplorerModule\VehicleExplorerModule.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="Exports\Exports.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -804,9 +795,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Includes\Modules\AboutModule\AboutModule.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Includes\Modules\InputDisplayModule\InputDisplayModule.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Twinkie\TwinkIo\TwinkIo.cpp">

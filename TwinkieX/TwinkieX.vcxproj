@@ -361,8 +361,6 @@
     <ClInclude Include="Includes\Modules\ModuleAutoExport.h" />
     <ClInclude Include="Includes\Modules\NodExplorerModule\NodExplorerModule.h" />
     <ClInclude Include="Includes\Modules\IModule.h" />
-    <ClInclude Include="Includes\Modules\InputDisplayModule\InputDisplayModule.h" />
-    <ClInclude Include="Includes\Modules\VehicleExplorerModule\VehicleExplorerModule.h" />
     <ClInclude Include="Includes\Vendor\nanovg\src\D3D11PixelShader.h" />
     <ClInclude Include="Includes\Vendor\nanovg\src\D3D11PixelShaderAA.h" />
     <ClInclude Include="Includes\Vendor\nanovg\src\D3D11VertexShader.h" />
@@ -624,8 +622,6 @@
     <ClCompile Include="Includes\Modules\AboutModule\AboutModule.cpp" />
     <ClCompile Include="Includes\Modules\ModuleAutoExport.cpp" />
     <ClCompile Include="Includes\Modules\NodExplorerModule\NodExplorerModule.cpp" />
-    <ClCompile Include="Includes\Modules\InputDisplayModule\InputDisplayModule.cpp" />
-    <ClCompile Include="Includes\Modules\VehicleExplorerModule\VehicleExplorerModule.cpp" />
     <ClCompile Include="Includes\Vendor\nanovg\src\nanovg.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <SDLCheck>false</SDLCheck>
