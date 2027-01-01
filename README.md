@@ -41,7 +41,6 @@ You are welcome to contribute to this project.
 
 ## Screenshots
 ![](Media/Screenshots/TMCN.png)
-![](Media/Screenshots/TMS.png)
 
 ## Support
 There aren't any financial ways you can support TwinkieTweaks with, but we will be happy with a star!

@@ -720,6 +720,39 @@
     <None Include="Includes\Vendor\nanovg\src\D3D9PixelShaderAA.hlsl" />
     <None Include="Includes\Vendor\nanovg\src\D3D9VertexShader.hlsl" />
   </ItemGroup>
+  <ItemGroup>
+    <Text Include="Includes\Resources\Licenses\Angelscript.txt" />
+    <Text Include="Includes\Resources\Licenses\BricolageGrotesque.txt" />
+    <Text Include="Includes\Resources\Licenses\Bzip2.txt" />
+    <Text Include="Includes\Resources\Licenses\Ccpp.txt" />
+    <Text Include="Includes\Resources\Licenses\DearImGui.txt" />
+    <Text Include="Includes\Resources\Licenses\DrLibs.txt" />
+    <Text Include="Includes\Resources\Licenses\DroidSans.txt" />
+    <Text Include="Includes\Resources\Licenses\IconFontCppHeaders.txt" />
+    <Text Include="Includes\Resources\Licenses\ImPlot.txt" />
+    <Text Include="Includes\Resources\Licenses\Libzip.txt" />
+    <Text Include="Includes\Resources\Licenses\ManiaIcons.txt" />
+    <Text Include="Includes\Resources\Licenses\MinHook.txt" />
+    <Text Include="Includes\Resources\Licenses\NanoVG.txt" />
+    <Text Include="Includes\Resources\Licenses\NlohmannJson.txt" />
+    <Text Include="Includes\Resources\Licenses\OpenALSoft.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\BigDecor.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Camera.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Controls.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Discord.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\EditorDeveloper.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Finetuner.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\InfiniteEmbedSize.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Play.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\Stats.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\UsefulInformation.txt" />
+    <Text Include="Includes\Resources\Licenses\Plugins\VehicleState.txt" />
+    <Text Include="Includes\Resources\Licenses\SQLite.txt" />
+    <Text Include="Includes\Resources\Licenses\Stb.txt" />
+    <Text Include="Includes\Resources\Licenses\Tomlplusplus.txt" />
+    <Text Include="Includes\Resources\Licenses\TwinkieX.txt" />
+    <Text Include="Includes\Resources\Licenses\Zlib.txt" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
     <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
